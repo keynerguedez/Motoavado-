@@ -358,11 +358,12 @@ process.on('unhandledRejection', (r) => console.error('rechazo sin atender:', r 
 process.on('uncaughtException', (r) => console.error('error sin atender:', r && r.message || r));
 let waqr = null;
 try { waqr = require('./waqr')(DATA); } catch (e) { console.error('WhatsApp QR no disponible:', e.message); }
+const notas = require('./notas');
 function txt(v, max) { return String(v == null ? '' : v).replace(/[\r\n\t]+/g, ' ').replace(/[*_~`]/g, '').trim().slice(0, max); }
 function ticketTexto(d) {
   const serv = (Array.isArray(d.servicios) ? d.servicios : []).slice(0, 12).map(x => '• ' + txt(x.nombre, 60) + '  ' + txt(x.precio, 18));
   if (!serv.length) return null;
-  const L = ['*Motolavado R1*', 'Ticket #' + txt(d.num, 8) + ' · ' + new Date().toLocaleString('es-VE', { timeZone: 'America/Caracas', dateStyle: 'short', timeStyle: 'short' }), ''];
+  const L = ['*Motolavado R1*', 'Ticket #' + txt(d.num, 8) + ' · ' + (d.fecha || new Date().toLocaleString('es-VE', { timeZone: 'America/Caracas', dateStyle: 'short', timeStyle: 'short' })), ''];
   if (d.cliente && d.cliente !== 'Sin nombre') L.push('Hola ' + txt(d.cliente, 40) + ', este es el ticket de tu lavado.');
   L.push('Placa: *' + txt(d.placa, 12) + '*' + (d.modelo ? ' · ' + txt(d.modelo, 40) : ''), '', ...serv);
   if (d.descuento) L.push('Descuento: ' + txt(d.descuento, 10));
@@ -370,6 +371,17 @@ function ticketTexto(d) {
   if (d.tasa) L.push('Tasa euro BCV: Bs ' + txt(d.tasa, 14));
   L.push('', 'Gracias por tu visita.');
   return L.join('\n');
+}
+
+// Nota de entrega como imagen con el logo; si por algo no se puede dibujar, sale el texto. d.fecha: la de la factura (si falta, ahora).
+async function enviarNota(para, d, texto) {
+  let png = null;
+  try {
+    png = require('./nota').notaPng({ num: d.num, fecha: d.fecha || new Date().toLocaleString('es-VE', { timeZone: 'America/Caracas', dateStyle: 'short', timeStyle: 'short' }), cliente: d.cliente && d.cliente !== 'Sin nombre' ? d.cliente : '', modelo: d.modelo, placa: d.placa,
+      servicios: (Array.isArray(d.servicios) ? d.servicios : []).map(x => ({ nombre: x && x.nombre, precio: x && x.precio })), pagado: d.pagado, metodo: txt(d.metodo, 20) + (d.ref ? ' · ref. ' + txt(d.ref, 20) : '') }, 'claro');
+  } catch (e) { console.error('nota:', e.message); }
+  const hola = d.cliente && d.cliente !== 'Sin nombre' ? 'Hola ' + txt(d.cliente, 40).split(' ')[0] : 'Hola';
+  return png ? waqr.enviarImagen(para, png, hola + ', aquí tienes una imagen de referencia de tu servicio.') : waqr.enviarTexto(para, texto);
 }
 
 // ---------- freno a intentos de clave ----------
@@ -446,6 +458,13 @@ async function api(req, res, ruta) {
         res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': 'attachment; filename="' + x.nombre + '"', 'cache-control': 'no-store' });
         return res.end(x.buffer);
       } catch (e) { return errorNomina(res, e); }
+    }
+    if (ruta === '/api/ventas/buscar') { // facturas anteriores, para quien factura: hace falta placa, teléfono, nombre o fecha
+      if (!puede(yo, 'tablet')) return json(res, 403, { error: 'No tienes permiso.' });
+      const q = new URL(req.url, 'http://localhost').searchParams, dia = q.get('dia') || '';
+      const archivos = /^\d{4}-\d{2}-\d{2}$/.test(dia) ? [path.join(DATA, 'ventas-' + dia.slice(0, 7) + '.jsonl')] : archivosVentas();
+      const r = notas.buscar(archivos.flatMap(leerLineas), q.get('q'), dia);
+      return json(res, r.error ? 400 : 200, r);
     }
     if (ruta === '/api/cliente') {
       if (!puede(yo, 'tablet')) return json(res, 403, { error: 'No tienes permiso.' });
@@ -671,16 +690,21 @@ async function api(req, res, ruta) {
   if (ruta === '/api/ticket') {
     if (!puede(yo, 'tablet')) return json(res, 403, { error: 'No tienes permiso.' });
     const para = waNumero(d.telefono); if (!para) return json(res, 400, { error: 'Teléfono no válido.' });
+    delete d.fecha; // la nota al cobrar lleva la hora del envío
     const texto = ticketTexto(d); if (!texto) return json(res, 400, { error: 'Ticket vacío.' });
     if (!waqr || !waqr.conectado()) return json(res, 503, { ok: false, error: 'WhatsApp no está conectado.' });
-    // Nota de entrega como imagen con el logo; si por algo no se puede dibujar, sale el texto.
-    let png = null;
-    try {
-      png = require('./nota').notaPng({ num: d.num, fecha: new Date().toLocaleString('es-VE', { timeZone: 'America/Caracas', dateStyle: 'short', timeStyle: 'short' }), cliente: d.cliente && d.cliente !== 'Sin nombre' ? d.cliente : '', modelo: d.modelo, placa: d.placa,
-        servicios: (Array.isArray(d.servicios) ? d.servicios : []).map(x => ({ nombre: x && x.nombre, precio: x && x.precio })), pagado: d.pagado, metodo: txt(d.metodo, 20) + (d.ref ? ' · ref. ' + txt(d.ref, 20) : '') }, 'claro');
-    } catch (e) { console.error('nota:', e.message); }
-    const hola = d.cliente && d.cliente !== 'Sin nombre' ? 'Hola ' + txt(d.cliente, 40).split(' ')[0] : 'Hola';
-    const r = png ? await waqr.enviarImagen(para, png, hola + ', aquí tienes una imagen de referencia de tu servicio.') : await waqr.enviarTexto(para, texto);
+    const r = await enviarNota(para, d, texto);
+    return json(res, r.ok ? 200 : 502, r);
+  }
+  if (ruta === '/api/ventas/renota') { // reenvía la nota de una factura anterior, armada con lo que está guardado, al teléfono de esa factura
+    if (!puede(yo, 'tablet')) return json(res, 403, { error: 'No tienes permiso.' });
+    const id = limpio(d.id, 20); let v = null;
+    for (const f of archivosVentas()) { v = leerLineas(f).find(x => x.id === id && !x.ejemplo); if (v) break; }
+    if (!v) return json(res, 404, { error: 'No se encontró la factura.' });
+    if (!notas.reenviable(v)) return json(res, 400, { error: 'Solo se reenvía la nota de una factura cobrada (no de garantías ni regalos).' });
+    const para = waNumero(v.telefono); if (!para) return json(res, 400, { error: 'El teléfono de la factura no es válido.' });
+    if (!waqr || !waqr.conectado()) return json(res, 503, { ok: false, error: 'WhatsApp no está conectado.' });
+    const n = notas.datosNota(v), r = await enviarNota(para, n, ticketTexto(n));
     return json(res, r.ok ? 200 : 502, r);
   }
   if (ruta.startsWith('/api/waqr/')) {

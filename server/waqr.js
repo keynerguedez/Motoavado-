@@ -75,7 +75,10 @@ module.exports = function crear(DATA) {
         e.enviadosHoy++;
         await new Promise(ok => setTimeout(ok, PAUSA_MS));
         return { ok: true };
-      } catch (x) { return { ok: false, error: 'No se pudo enviar. Intenta de nuevo.' }; }
+      } catch (x) {
+        console.error('whatsapp: no se pudo enviar:', String((x && x.message) || x).replace(/\d{7,}/g, '…').slice(0, 200)); // sin números de teléfono en el registro
+        return { ok: false, error: 'No se pudo enviar. Intenta de nuevo.' };
+      }
     });
     cola = tarea.catch(() => {});
     return tarea;

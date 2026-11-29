@@ -573,7 +573,7 @@ function renderTablet(){
     var blocked=o.disc&&o.disc.status==="pending";
     var side=o.pay?'<span class="pill ok">Cobrada · '+esc(o.pay.method)+'</span>'
       :(blocked?'<span class="pill warn">No cobrar todavía</span>':'<button class="btn pri sm" data-act="pay" data-n="'+o.num+'">Cobrar</button>');
-    return '<div class="order"><img class="thumb" src="'+o.photo+'" alt="Foto de la moto '+o.num+'"><div class="info"><div class="n">#'+String(o.num).padStart(3,"0")+' · '+esc(o.placa)+'</div><div class="svc">'+esc(o.modelo||"")+(o.modelo?" · ":"")+esc(names(o))+'</div><div class="svc">'+esc(cliName(o))+' · '+fmtTel(o.tel)+'</div><div class="svc">'+o.time+' · Lavador: '+esc(o.lav||"")+(o.tipo&&o.tipo!=="normal"?' · '+(o.tipo==="garantia"?"Garantía":"Lavado autorizado"):"")+'</div>'+(o.nota?'<div class="svc">Pago pendiente: '+esc(o.nota)+'</div>':"")+(o.cruceTxt?'<div class="svc">'+esc(o.cruceTxt)+'</div>':"")+discPill(o)+(o.ticket?' <span class="pill mut">Ticket enviado</span>':'')+'</div><div class="side"><b class="num">'+usd(total(o))+'</b>'+side+'<button class="btn sm" data-act="wa" data-n="'+o.num+'">Compartir por WhatsApp</button></div></div>';
+    return '<div class="order"><img class="thumb" src="'+o.photo+'" alt="Foto de la moto '+o.num+'"><div class="info"><div class="n">#'+String(o.num).padStart(3,"0")+' · '+esc(o.placa)+'</div><div class="svc">'+esc(o.modelo||"")+(o.modelo?" · ":"")+esc(names(o))+'</div><div class="svc">'+esc(cliName(o))+' · '+fmtTel(o.tel)+'</div><div class="svc">'+o.time+' · Lavador: '+esc(o.lav||"")+(o.tipo&&o.tipo!=="normal"?' · '+(o.tipo==="garantia"?"Garantía":"Lavado autorizado"):"")+'</div>'+(o.nota?'<div class="svc">Pago pendiente: '+esc(o.nota)+'</div>':"")+(o.cruceTxt?'<div class="svc">'+esc(o.cruceTxt)+'</div>':"")+discPill(o)+(o.ticket?' <span class="pill mut">Ticket enviado</span>':'')+'</div><div class="side"><b class="num">'+usd(total(o))+'</b>'+side+'<button class="btn sm" data-act="wa" data-n="'+o.num+'">Compartir por WhatsApp</button>'+(o.pay&&(!o.tipo||o.tipo==="normal")?'<button class="btn sm" data-act="renota" data-n="'+o.num+'">Reenviar nota</button>':'')+'</div></div>';
   };
   var gs=groupOrders();
   $("t-list").innerHTML=gs.map(function(g){
@@ -1841,6 +1841,7 @@ document.addEventListener("click",function(ev){
     br.state="libre"; renderAll();
   }
   else if(a==="mis")go("comisiones");
+  else if(a==="renota"){var rn=S.orders.filter(function(x){return String(x.num)===t.dataset.n})[0]; if(rn&&rn.pay){showTicket(rn);sendTicket(rn)}} // la misma nota, desde el WhatsApp de la tienda; la ventana dice si salió o por qué no
   else if(a==="closeticket")$("ov-ticket").classList.remove("on");
   else if(a==="lavdet"){comSel=t.dataset.l;renderCom()}
   else if(a==="ejborrar"){if(t.dataset.ok!=="1"){t.dataset.ok="1";t.textContent="¿Seguro? Toca otra vez";return}t.dataset.ok="";t.textContent="Borrar datos de ejemplo";fetch("/api/ejemplo/borrar",{method:"POST",headers:{"content-type":"application/json"},body:"{}"}).then(function(){return loadDia()})}

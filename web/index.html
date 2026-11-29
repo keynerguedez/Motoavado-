@@ -154,7 +154,8 @@ details.grp summary{cursor:pointer;font-weight:600;font-size:.9rem;color:var(--m
 /* ---------- menú: en computador se ve como siempre; en teléfono, barra de secciones abajo y lo demás dentro de "Menú" ---------- */
 .tabs .ico,.tabs .cor,#btn-menu{display:none}
 .acciones{display:contents}
-header.top [hidden],#a-hist[hidden]{display:none!important}
+header.top [hidden],#a-hist[hidden],#ant-card[hidden]{display:none!important}
+#ant-dia{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 12px;width:100%}
 @media (min-width:701px){.tabs{flex-wrap:wrap}}
 @media (max-width:700px){
   body{height:100dvh}
@@ -278,6 +279,11 @@ header.top [hidden],#a-hist[hidden]{display:none!important}
       <div class="card">
         <div class="row"><h2 style="margin-right:auto">Motos de hoy</h2><span class="pill mut num" id="t-count"></span></div>
         <div id="t-list"></div>
+      </div>
+      <div class="card stack" id="ant-card" hidden>
+        <h2>Facturas anteriores</h2>
+        <div class="row" style="align-items:flex-end"><label class="f">Placa, teléfono o nombre<input id="ant-q" type="text" maxlength="60" autocomplete="off" placeholder="AB1C23D"></label><label class="f" style="flex:0 1 180px">Fecha (opcional)<input id="ant-dia" type="date"></label><button class="btn pri" data-act="antbuscar">Buscar</button></div>
+        <div id="ant-res"><span class="note">Busca una factura para volver a enviar su nota al cliente.</span></div>
       </div>
     </div>
   </section>
@@ -1105,6 +1111,26 @@ function guardarReglasAdmin(){
   if(!window.__yo||window.__yo.rol!=="dueno")return; clearTimeout(REGLAST);
   REGLAST=setTimeout(function(){nomPedir("/api/nomina/reglas",{reglas:{encPct:S.encPct,lavPago:S.lavPago,pulPago:S.pulPago,prodPct:S.prodPct}}).then(function(){toastWa("Reglas de pago guardadas.")}).catch(function(e){toastWa("No se guardaron las reglas: "+e.message)})},900);
 }
+/* Facturas anteriores: se buscan en el servidor y la nota se reenvía con los datos guardados. */
+var ANT=[], ANTSEC=0;
+function antBuscar(){
+  var q=$("ant-q").value.trim(), dia=$("ant-dia").value, el=$("ant-res"), sec=++ANTSEC;
+  el.innerHTML='<span class="note">Buscando…</span>';
+  fetch("/api/ventas/buscar?q="+encodeURIComponent(q)+"&dia="+encodeURIComponent(dia)).then(function(r){return r.json().then(function(j){if(sec!==ANTSEC)return; if(!r.ok){el.innerHTML='<span class="err">'+esc(j.error||"No se pudo buscar.")+'</span>';return} ANT=j.items; antPintar(j.mas)})}).catch(function(){if(sec===ANTSEC)el.innerHTML='<span class="err">Sin conexión: no se pudo buscar.</span>'});
+}
+function antPintar(mas){
+  $("ant-res").innerHTML=ANT.length?ANT.map(function(v){
+    var f=new Date(v.fecha).toLocaleString("es-VE",{timeZone:"America/Caracas",dateStyle:"short",timeStyle:"short"});
+    var est=v.estado==="pendiente"?'<span class="pill warn">Pago pendiente</span>':v.tipo!=="normal"?'<span class="pill mut">'+(v.tipo==="garantia"?"Garantía":"Regalo")+'</span>':'<span class="pill ok">Cobrada</span>';
+    return '<div class="order"><div class="info"><div class="n">#'+String(v.num).padStart(3,"0")+' · '+esc(v.placa||"SIN PLACA")+'</div><div class="svc">'+esc(f)+' · '+esc(v.servicios.join(" + "))+'</div><div class="svc">'+esc(v.cliente||"Sin nombre")+' · '+fmtTel(v.telefono)+'</div><div class="svc" id="ant-m-'+esc(v.id)+'"></div></div><div class="side"><b class="num">'+usd(v.total)+'</b>'+est+(v.reenviable?'<button class="btn sm" data-act="antenviar" data-id="'+esc(v.id)+'">Reenviar nota</button>':'')+'</div></div>';
+  }).join("")+(mas?'<span class="note">Hay '+mas+' más: escribe algo más preciso o elige la fecha.</span>':''):'<span class="note">No se encontraron facturas con esos datos.</span>';
+}
+function antEnviar(b){
+  var v=ANT.filter(function(x){return x.id===b.dataset.id})[0]; if(!v)return;
+  if(b.dataset.ok!=="1"){b.dataset.ok="1";b.textContent="¿Enviar al "+fmtTel(v.telefono)+"? Toca otra vez";return} // es un mensaje a un cliente: se confirma
+  var m=$("ant-m-"+v.id); b.disabled=true; b.textContent="Enviando…"; m.textContent="";
+  jpost("/api/ventas/renota",{id:v.id}).then(function(r){m.textContent=r.ok?"Enviada por WhatsApp al "+fmtTel(v.telefono)+".":"No se envió: "+(r.j.error||"error")}).catch(function(){m.textContent="No se envió: sin conexión."}).then(function(){b.disabled=false;b.dataset.ok="";b.textContent="Reenviar nota"});
+}
 /* Asistente IA: la conversación vive en la pantalla; los datos los consulta el servidor. */
 var CHAT=[], CHATOCUPADO=false, CHATVEZ=0;
 var CHATSUG=["¿Cuánto se vendió hoy y cuánto falta por cobrar?","Compara las ventas de este mes con el mes pasado","Exporta a Excel las ventas de este mes","¿Qué clientes frecuentes llevan más de 15 días sin venir?"];
@@ -1785,6 +1811,8 @@ document.addEventListener("click",function(ev){
   else if(a==="xdiahoy"){$("x-dia").value="";loadCruces()}
   else if(a==="elegircam"){FILACAM=FILACAM===t.dataset.id?"":t.dataset.id;renderCam()}
   else if(a==="vermes")cargarMes();
+  else if(a==="antbuscar")antBuscar();
+  else if(a==="antenviar")antEnviar(t);
   else if(a==="chat"){cerrarMenu();$("ov-chat").classList.add("on");renderChat()}
   else if(a==="nomina")abrirNomina();
   else if(a==="nomcerrar"){if((NOM.sucio||NOM.gente&&JSON.stringify(NOM.gente)!==JSON.stringify(NOM.datos.trabajadores))&&t.dataset.ok!=="1"){t.dataset.ok="1";t.textContent="¿Salir sin guardar?";return} t.dataset.ok="";t.textContent="Cerrar";NOM.sucio=false;NOM.gente=null;NOM.sec++;$("ov-nomina").classList.remove("on");$("nom-cuerpo").innerHTML="";$("nom-pie").innerHTML=""}
@@ -1931,6 +1959,7 @@ document.addEventListener("input",function(ev){
 });
 $("c-buscar").addEventListener("input",renderClientes);
 $("a-mes").addEventListener("change",cargarMes);
+$("ant-q").addEventListener("keydown",function(ev){if(ev.key==="Enter"){ev.preventDefault();antBuscar()}});
 $("nom-cuerpo").addEventListener("input",function(ev){var t=ev.target;if(t.dataset.gente&&t.type!=="checkbox"&&t.tagName!=="SELECT")NOM.gente[+t.dataset.i][t.dataset.gente]=t.value;else if(t.dataset.nom||t.dataset.nomtasa)NOM.sucio=true});
 $("nom-cuerpo").addEventListener("change",function(ev){
   var t=ev.target;
@@ -1972,7 +2001,7 @@ if(location.protocol!=="file:"&&window.fetch){fetch("/api/yo").then(function(r){
   $("btn-salir").hidden=false;
   if(u.permisos.indexOf("usuarios")>=0)$("lnk-usuarios").hidden=false; if(u.rol==="dueno"){$("lnk-wa").hidden=false;$("btn-nomina").hidden=false} if(u.rol!=="dueno"){$("role").value="enc";$("role-lbl").style.display="none"}
   $("btn-reset").hidden=true; applyRole(); renderAll();
-  loadTasa(); setInterval(loadTasa,30*60*1000); cargarReglas();
+  loadTasa(); setInterval(loadTasa,30*60*1000); cargarReglas(); if(u.permisos.indexOf("tablet")>=0)$("ant-card").hidden=false;
   loadDia().then(ejemploDesdeEnlace); loadAuts(); setInterval(loadAuts,5000); setInterval(refrescarDia,5000); setInterval(function(){if($("v-clientes").classList.contains("on"))loadClientes()},15000); iniciarEnVivo();
   if(u.permisos.indexOf("tablet")>=0||u.permisos.indexOf("vigilante")>=0){loadPend();setInterval(loadPend,10000)}
   renderCola();vaciarCola();setInterval(vaciarCola,15000);window.addEventListener("online",vaciarCola);

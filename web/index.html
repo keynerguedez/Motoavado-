@@ -633,7 +633,7 @@ function addOrder(pend){
     jpost("/api/autorizaciones",authBody(o,motivo)).then(function(r){
       if(!r.ok){$("f-err").textContent=r.j.error||"No se pudo pedir la autorización.";return}
       o.autId=r.j.id; commitOrder(o);
-      $("f-err").textContent=tipo==="normal"?"Moto #"+o.num+" en espera: se pidió autorización del descuento. Se cobra cuando respondan.":"Solicitud enviada ("+(tipo==="garantia"?"garantía":"regalo")+"). Cuando un dueño o administrador la apruebe, la moto queda registrada sin cobro.";
+      $("f-err").textContent=tipo==="normal"&&pct<100?"Moto #"+o.num+" en espera: se pidió autorización del descuento. Se cobra cuando respondan.":"Solicitud enviada ("+(tipo==="garantia"?"garantía":"regalo")+"). Cuando un dueño o administrador la apruebe, la moto queda registrada sin cobro.";
     });return}
   pendingNew=o; openPayObj(o);
 }

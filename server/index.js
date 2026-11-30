@@ -190,8 +190,10 @@ function corregirPlaca(id, placaNueva, quien, soloSiVacia) {
 const AUTS = path.join(DATA, 'autorizaciones.json');
 function leerAuts() { try { return JSON.parse(fs.readFileSync(AUTS, 'utf8')); } catch (e) { return []; } }
 function guardarAuts(l) { const tmp = AUTS + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(l), { mode: 0o600 }); fs.renameSync(tmp, AUTS); }
+// Un descuento del 100 % es un lavado sin cobro: se trata como regalo, que queda registrado al aprobarse. Como "descuento" no se podía cobrar ($0) y nunca se guardaba.
 function pedirAut(d, yo) {
-  const tipo = ['descuento', 'garantia', 'autorizado'].includes(d.tipo) ? d.tipo : null;
+  let tipo = ['descuento', 'garantia', 'autorizado'].includes(d.tipo) ? d.tipo : null;
+  if (tipo === 'descuento' && Number(d.pct) >= 100) tipo = 'autorizado';
   if (!tipo) return { error: 'Tipo de autorización no válido.' };
   const motivo = limpio(d.motivo, 200); if (motivo.length < 3) return { error: 'Escribe el motivo.' };
   const tel = String(d.telefono || '').replace(/\D/g, ''); if (!/^0[24]\d{9}$/.test(tel)) return { error: 'Teléfono no válido.' };
@@ -210,6 +212,7 @@ function decidirAut(d, yo) {
   if (a.estado !== 'pendiente') return { error: 'Esa solicitud ya fue respondida.' };
   if (a.pidioId === yo.id && yo.rol !== 'dueno') return { error: 'No puedes autorizar tu propia solicitud.' };
   const aprobar = d.aprobar === true;
+  if (a.tipo === 'descuento' && a.pct >= 100) a.tipo = 'autorizado'; // solicitudes del 100 % que ya estaban esperando
   if (aprobar && a.tipo !== 'descuento') {
     const r = registrarVenta({ telefono: a.telefono, cliente: a.cliente, placa: a.placa, sinPlaca: a.sinPlaca, modelo: a.modelo, servicios: a.servicios, total: 0, lavador: a.lavador }, { nombre: a.pidio, id: a.pidioId }, { tipo: a.tipo, autId: a.id });
     if (r.error) return r;

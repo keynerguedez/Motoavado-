@@ -201,10 +201,26 @@ function pedirAut(d, yo) {
   const servicios = (Array.isArray(d.servicios) ? d.servicios : []).slice(0, 12).map(x => ({ id: limpio(x.id, 10), nombre: limpio(x.nombre, 60), precio: dinero(x.precio) })).filter(x => x.nombre && x.precio != null);
   if (!servicios.length) return { error: 'Faltan los servicios.' };
   const pct = tipo === 'descuento' ? Number(d.pct) : 100; if (!(pct > 0 && pct <= 100)) return { error: 'Porcentaje no válido.' };
+  // Una moto no puede tener dos solicitudes a la vez (al tocar varias veces quedaban repetidas).
+  const hoy = fechaCaracas(new Date()), otra = leerAuts().find(x => x.dia === hoy && (sinPlaca ? x.sinPlaca && x.telefono === tel : !x.sinPlaca && x.placa === placa) && !yaFacturada(x)
+    && (x.estado === 'pendiente' || (x.estado === 'aprobada' && x.tipo === 'descuento' && x.pct < 100)));
+  if (otra) return { error: otra.estado === 'pendiente' ? 'Ya hay una solicitud en espera para esa moto. Espera la respuesta.' : 'Esa moto ya tiene un descuento aprobado sin cobrar: cóbrala en "Solicitudes en espera".' };
   const a = { id: crypto.randomBytes(6).toString('hex'), tipo, estado: 'pendiente', creada: new Date().toISOString(), dia: fechaCaracas(new Date()), pidio: yo.nombre, pidioId: yo.id, placa, sinPlaca, modelo: limpio(d.modelo, 60), telefono: tel, cliente: limpio(d.cliente, 60), lavador: limpio(d.lavador, 40),
     servicios, lista: dinero(servicios.reduce((x, y) => x + y.precio, 0)), pct, motivo };
   const l = leerAuts(); l.push(a); guardarAuts(l);
   return { ok: true, id: a.id };
+}
+// ¿La moto de esta solicitud ya tiene factura? La que quedó ligada, o una de la misma moto hecha ese día después de pedirla.
+function yaFacturada(a) {
+  if (a.ventaId) return true;
+  return leerLineas(path.join(DATA, 'ventas-' + String(a.dia).slice(0, 7) + '.jsonl')).some(v => v.dia === a.dia && String(v.fecha) >= String(a.creada) && (a.sinPlaca ? v.sinPlaca && v.telefono === a.telefono : v.placa === a.placa));
+}
+// Factura que cobra una solicitud de descuento: queda ligada para que no se cobre dos veces (un reenvío de la misma factura, con el mismo cid, sí se admite).
+function solicitudCobrada(d) { const a = d.autId && leerAuts().find(x => x.id === limpio(d.autId, 20)); return !!(a && a.ventaId && a.cid !== limpio(d.cid, 40)); }
+function ligarAut(d, r) {
+  const l = leerAuts(), a = d.autId && l.find(x => x.id === limpio(d.autId, 20) && x.tipo === 'descuento' && x.estado !== 'pendiente');
+  if (!a || a.ventaId) return;
+  Object.assign(a, { ventaId: r.id, num: r.num, cid: limpio(d.cid, 40) }); guardarAuts(l);
 }
 function decidirAut(d, yo) {
   const l = leerAuts(), a = l.find(x => x.id === limpio(d.id, 20));
@@ -224,7 +240,9 @@ function decidirAut(d, yo) {
 }
 function listarAuts(yo, todas) {
   const desde = Date.now() - 4 * 864e5;
-  return leerAuts().filter(a => (a.estado === 'pendiente' || Date.parse(a.creada) > desde) && (todas || a.pidioId === yo.id)).sort((a, b) => b.creada.localeCompare(a.creada));
+  const hoy = fechaCaracas(new Date());
+  return leerAuts().filter(a => (a.estado === 'pendiente' || Date.parse(a.creada) > desde) && (todas || a.pidioId === yo.id)).sort((a, b) => b.creada.localeCompare(a.creada))
+    .map(a => a.dia === hoy ? Object.assign({}, a, { facturada: yaFacturada(a) }) : a);
 }
 // Cliente frecuente: ya vino más de 3 veces.
 const FRECUENTE_DESDE = 3;
@@ -619,7 +637,9 @@ async function api(req, res, ruta) {
   }
   if (ruta === '/api/ventas') {
     if (!puede(yo, 'tablet')) return json(res, 403, { error: 'No tienes permiso.' });
+    if (solicitudCobrada(d)) return json(res, 400, { error: 'Esa solicitud ya fue cobrada.' });
     const r = registrarVenta(d, yo);
+    if (r.ok) ligarAut(d, r);
     if (r.ok && d.filaCam) { // el encargado marcó cuál es la moto que la cámara ve: se enlaza al facturar (si falla, la factura igual queda guardada)
       try { const e = camara.enlazarAlFacturar(String(d.filaCam).slice(0, 30), { id: r.id, num: r.num, placa: d.sinPlaca === true ? '' : d.placa }, yo.nombre); if (e.ok) r.enlazada = true; } catch (x) {}
     }

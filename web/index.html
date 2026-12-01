@@ -156,7 +156,7 @@ details.grp summary{cursor:pointer;font-weight:600;font-size:.9rem;color:var(--m
 .acciones{display:contents}
 header.top [hidden],#a-hist[hidden],#ant-card[hidden]{display:none!important}
 .col-der{gap:16px;min-width:0}
-#t-caja[hidden],#esp-card[hidden]{display:none!important}
+#t-caja[hidden],#esp-card[hidden],#p-split[hidden]{display:none!important}
 #ant-q{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:11px 12px;width:100%}
 #ant-res:empty{display:none}
 #ant-dia{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 12px;width:100%}
@@ -595,9 +595,26 @@ function renderTablet(){
     return '<button type="button" class="ghead" data-act="tglT" data-k="'+esc(g.k)+'" aria-expanded="'+op+'"><span><span class="car">'+(op?"▾":"▸")+'</span> '+esc(g.name)+'</span><span class="num">'+g.os.length+' motos · '+usd(g.tot)+'</span></button>'+(op?g.os.slice().reverse().map(item).join(""):"");
   }).join("");
 }
-var pendingNew=null, PIDIENDO=false;
+var pendingNew=null, PIDIENDO=false, AVISODUP="";
+/* Antes de facturar: avisa si esa placa (o una casi igual) ya se facturó hoy; evita placas copiadas o mal escritas. Se confirma tocando otra vez. */
+function unaDiferencia(a,b){
+  if(a===b)return false; var d=a.length-b.length; if(d>1||d<-1)return false;
+  if(!d){var n=0;for(var i=0;i<a.length;i++)if(a[i]!==b[i]&&++n>1)return false;return true}
+  var l=a.length>b.length?a:b, c=a.length>b.length?b:a; for(var j=0;j<l.length;j++)if(l.slice(0,j)+l.slice(j+1)===c)return true; return false;
+}
+function placaRepetida(placa,sin){
+  var p=String(placa||"").toUpperCase().replace(/[^A-Z0-9]/g,""); if(sin||p.length<5)return "";
+  var exacta=null, parecida=null;
+  S.orders.forEach(function(o){
+    if(o.sin||o.placa==="SIN PLACA")return; var q=String(o.placa||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+    if(q===p){if(!exacta)exacta=o} else if(!parecida&&q.length>=5&&unaDiferencia(p,q))parecida=o;
+  });
+  if(exacta)return "⚠ La placa "+p+" ya se facturó hoy a las "+exacta.time+" (#"+String(exacta.num).padStart(3,"0")+").";
+  if(parecida)return "⚠ La placa "+p+" se parece a la "+parecida.placa+", facturada hoy a las "+parecida.time+" (#"+String(parecida.num).padStart(3,"0")+"). Revisa que no se haya escrito mal.";
+  return "";
+}
 function resetForm(){
-  draft={photo:null,svc:{}}; FILACAM=""; $("f-placa").value="";$("f-modelo").value="";$("f-tel").value="";$("f-nombre").value="";$("f-cli").textContent="";$("f-motivo").value="";$("f-desc").value="0";$("f-nota").value="";$("f-sinplaca").checked=false;$("f-placa").disabled=false;$("f-tipo").value="normal";$("f-desc").disabled=false;$("f-lav").value="";$("ph-ai").textContent="";autoPlaca="";autoModelo="";$("ph-in").value="";
+  AVISODUP=""; draft={photo:null,svc:{}}; FILACAM=""; $("f-placa").value="";$("f-modelo").value="";$("f-tel").value="";$("f-nombre").value="";$("f-cli").textContent="";$("f-motivo").value="";$("f-desc").value="0";$("f-nota").value="";$("f-sinplaca").checked=false;$("f-placa").disabled=false;$("f-tipo").value="normal";$("f-desc").disabled=false;$("f-lav").value="";$("ph-ai").textContent="";autoPlaca="";autoModelo="";$("ph-in").value="";
   $("ph-prev").hidden=true; $("ph-txt").innerHTML='<b>1. Tomar foto de atrás, con la placa</b><br><span class="note">Toca aquí. Es obligatoria: sin la foto no se puede facturar.</span>';
   renderChips();
 }
@@ -622,6 +639,9 @@ function addOrder(pend){
   else if(pend===true&&pct)e="El pago pendiente es solo para lavados normales y sin descuento.";
   else if(pend===true&&nota.length<3)e="Escribe la nota que explica por qué el pago queda pendiente.";
   $("f-err").textContent=e; if(e)return;
+  var dup=placaRepetida(placa,sin), clave=placa+(pend===true?"|p":"|c");
+  if(dup&&AVISODUP!==clave){AVISODUP=clave;$("f-err").textContent=dup+" Si es otra moto, toca otra vez el botón para continuar.";return}
+  AVISODUP="";
   var o={num:S.orders.length+1,time:hhmm(new Date()),placa:placa,sin:sin,tipo:tipo,modelo:$("f-modelo").value.trim(),photo:draft.photo||ph("#55606a"),fotoGrande:draft.fotoGrande||null,svc:ids,lav:lav,tel:tel,_nombre:nombre,disc:pct?{pct:pct,motivo:motivo,status:"pending"}:null,pay:null,op:S.user,nota:pend===true?nota:"",filaCam:FILACAM||undefined};
   if(pend===true){
     if(!window.__yo){$("f-err").textContent="El pago pendiente solo funciona con sesión real.";return}

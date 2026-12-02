@@ -40,7 +40,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,label:focus-within
 .num{font-variant-numeric:tabular-nums}
 header.top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
 .brand{font-family:var(--display);font-weight:700;font-size:1.5rem;margin-right:auto}
-.brand small{font-family:var(--body);font-weight:500;font-size:.75rem;color:var(--warn);background:var(--warn-bg);padding:2px 8px;border-radius:99px;margin-left:8px;vertical-align:middle}
 .tabs{display:flex;gap:6px;background:var(--surface2);padding:4px;border-radius:10px}
 .tabs button{border:0;background:transparent;padding:8px 14px;border-radius:7px;font-weight:600}
 .tabs button[aria-selected="true"]{background:var(--accent);color:var(--accent-ink)}
@@ -164,7 +163,7 @@ header.top [hidden],#a-hist[hidden],#ant-card[hidden]{display:none!important}
 @media (max-width:700px){
   body{height:100dvh}
   header.top{position:relative;flex-wrap:nowrap;gap:8px;padding:6px 12px}
-  .brand{min-width:0}.brand img{height:40px!important}.brand small{display:none}
+  .brand{min-width:0}.brand img{height:40px!important}
   #live-pill{white-space:normal;text-align:right}
   #btn-menu{display:block;flex:none}
   .acciones{display:none;position:absolute;top:calc(100% + 4px);right:8px;z-index:40;flex-direction:column;align-items:stretch;gap:8px;min-width:230px;max-width:calc(100vw - 16px);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px;box-shadow:0 10px 30px rgba(0,0,0,.28)}
@@ -206,7 +205,7 @@ header.top [hidden],#a-hist[hidden],#ant-card[hidden]{display:none!important}
 </head>
 <body>
 <header class="top">
-  <div class="brand"><img src="logo.png" alt="Motolavado R1" style="height:52px;vertical-align:middle;margin-right:6px"> <small>DEMO · datos de ejemplo</small></div>
+  <div class="brand"><img src="logo.png" alt="Motolavado R1" style="height:52px;vertical-align:middle;margin-right:6px"></div>
   <div class="tabs" role="tablist">
     <button role="tab" id="tab-tablet" data-act="go" data-v="tablet"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><span class="lg">Facturación</span><span class="cor">Facturar</span></button>
     <button role="tab" id="tab-comisiones" data-act="go" data-v="comisiones"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><circle cx="16" cy="14.5" r="1"/></svg><span class="lg">Comisiones</span><span class="cor">Comisión</span></button>

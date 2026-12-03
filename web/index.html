@@ -744,9 +744,15 @@ function resultadoFoto(o,j){
 function subirFoto(o,id,intento){
   SUBIENDO[id]=true; var blob=PEND_FOTO[id]; if(!blob){SUBIENDO[id]=false;return}
   fetch("/api/ventas/foto?id="+encodeURIComponent(id),{method:"POST",headers:{"content-type":"image/jpeg"},body:blob}).then(function(r){
+    if(r.status>=400&&r.status<500&&r.status!==401&&r.status!==429){
+      return r.json().catch(function(){return{}}).then(function(j){
+        delete PEND_FOTO[id];SUBIENDO[id]=false;fotoDbDel("v:"+id);
+        toastWa("No se pudo subir la foto de la moto #"+o.num+": "+(j.error||"error "+r.status));
+      });
+    }
     if(!r.ok)throw new Error("http "+r.status);
-    return r.json().catch(function(){return{}});
-  }).then(function(j){delete PEND_FOTO[id];SUBIENDO[id]=false;fotoDbDel("v:"+id);resultadoFoto(o,j)}).catch(function(){
+    return r.json().catch(function(){return{}}).then(function(j){delete PEND_FOTO[id];SUBIENDO[id]=false;fotoDbDel("v:"+id);resultadoFoto(o,j)});
+  }).catch(function(){
     SUBIENDO[id]=false;
     if(intento<4)setTimeout(function(){subirFoto(o,id,intento+1)},[0,3000,8000,20000][intento]);
     else toastWa("No se pudo subir la foto de la moto #"+o.num+". Se reintentará sola; revisa el internet.");
@@ -1959,14 +1965,27 @@ document.addEventListener("click",function(ev){
     S.user=$("lg-user").value;$("login").style.display="none";$("work").style.display="";renderAll();
   }
 });
+function comprimirFoto(img,lado,cb){
+  var k=Math.min(1,lado/Math.max(img.width,img.height)), c=document.createElement("canvas");
+  c.width=Math.max(1,Math.round(img.width*k)); c.height=Math.max(1,Math.round(img.height*k));
+  c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  var paso=function(q){
+    c.toBlob(function(b){
+      if(!b)return;
+      if(b.size>2e6&&q>0.55)return paso(q>0.75?0.7:0.55);
+      cb(b);
+    },"image/jpeg",q);
+  };
+  paso(0.85);
+}
 $("ph-in").addEventListener("change",function(){
   var f=this.files&&this.files[0]; if(!f)return;
   var r=new FileReader(); r.onload=function(){
     var img=new Image(); img.onload=function(){
-      var c=document.createElement("canvas"),k=Math.min(1,480/img.width);c.width=img.width*k;c.height=img.height*k;
+      var c=document.createElement("canvas"),k=Math.min(1,480/Math.max(img.width,img.height));c.width=Math.max(1,Math.round(img.width*k));c.height=Math.max(1,Math.round(img.height*k));
       c.getContext("2d").drawImage(img,0,0,c.width,c.height); draft.photo=c.toDataURL("image/jpeg",.7);
-      var c2=document.createElement("canvas"),k2=Math.min(1,1280/img.width);c2.width=img.width*k2;c2.height=img.height*k2;
-      c2.getContext("2d").drawImage(img,0,0,c2.width,c2.height); c2.toBlob(function(b){if(b){draft.fotoGrande=b;readPhoto(b)}},"image/jpeg",.85);
+      draft.fotoGrande=null;
+      comprimirFoto(img,1280,function(b){draft.fotoGrande=b;readPhoto(b)});
       $("ph-prev").src=draft.photo;$("ph-prev").hidden=false;$("ph-txt").innerHTML="<b>Foto lista</b><br><span class=\"note\">Toca para cambiarla.</span>";$("f-err").textContent="";
     }; img.src=r.result;
   }; r.readAsDataURL(f);

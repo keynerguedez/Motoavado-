@@ -993,3 +993,18 @@ test('cierre: cuenta las motos distintas de verdad (sin falsos positivos ni dupl
   assert.deepEqual(r.diferencias.map(x => [x.num, x.dif]), [[5, 9000 - 5045]]);
   assert.equal(r.pendientes.length, 5, 'solo #1 está validada'); assert.equal(r.validadas, 1);
 });
+
+test('leerFoto: acepta fotos hasta 5 MB y rechaza sin destruir el socket si pasa del límite', async () => {
+  const { c } = montar();
+  const reqDe = bytes => {
+    const r = Readable.from([Buffer.alloc(bytes, 1)]);
+    r.headers = { 'content-type': 'image/jpeg' };
+    return r;
+  };
+  const ok = await c.leerFoto(reqDe(3.8 * 1024 * 1024));
+  assert.equal(ok.length, Math.floor(3.8 * 1024 * 1024));
+  const grande = reqDe(5.2 * 1024 * 1024);
+  let drained = false; grande.on('end', () => { drained = true; });
+  await assert.rejects(() => c.leerFoto(grande), /grande/);
+  assert.equal(drained, true, 'drena el cuerpo completo para responder 400 sin provocar 502');
+});

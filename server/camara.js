@@ -16,7 +16,7 @@ const EXTRA = 5;
 const nombre = n => n === EXTRA ? 'Zona fuera del puente' : 'Puente ' + n;
 const ESPERA_BAJADA_MIN = 15;   // minutos que tiene una moto que ya bajó para que la facturen (el cliente puede pagar al terminar) antes de la alerta
 const MIN_GRACIA = 5;           // minutos que se le da a una moto montada para que la registren antes de alertar
-const MAX_FOTO = 3 * 1024 * 1024;
+const MAX_FOTO = 5 * 1024 * 1024;
 const MAX_REINTENTOS_LECTURA = 3;   // lecturas seguidas al llegar la moto (el agente reenvía a los 8 y 20 s)
 const MAX_LECTURAS_LENTAS = 7;      // tope de lecturas por moto, contando las lentas (con la placa parcial rara vez se completa después de la 7.ª)
 const CADA_LECTURA_LENTA = 180000;  // ms: mientras siga sin placa completa, se reintenta cada 3 minutos (cada lectura es una llamada a Sonnet)
@@ -176,9 +176,15 @@ function crear(ctx) {
   function leerFoto(req) {
     return new Promise((ok, mal) => {
       if (!/^image\/jpeg/.test(req.headers['content-type'] || '')) return mal(new Error('tipo'));
-      const partes = []; let n = 0;
-      req.on('data', c => { n += c.length; if (n > MAX_FOTO) { mal(new Error('grande')); req.destroy(); } else partes.push(c); });
-      req.on('end', () => ok(Buffer.concat(partes)));
+      const partes = []; let n = 0, grande = false;
+      req.on('data', c => {
+        n += c.length;
+        if (n > MAX_FOTO) {
+          if (!grande) { grande = true; partes.length = 0; }
+          if (n > MAX_FOTO * 4) { mal(new Error('grande')); req.destroy(); }
+        } else partes.push(c);
+      });
+      req.on('end', () => grande ? mal(new Error('grande')) : ok(Buffer.concat(partes)));
       req.on('error', mal);
     });
   }
@@ -971,7 +977,7 @@ function crear(ctx) {
     const n = Number(q.get('puente')), presente = q.get('presente') === '1';
     if (!Number.isInteger(n) || n < 1 || n > PUENTES) return ctx.json(res, 400, { error: 'Puente no válido.' });
     let jpeg = null;
-    if (presente) { try { jpeg = await leerFoto(req); } catch (e) { return ctx.json(res, 400, { error: 'Falta el fotograma (image/jpeg, máx. 3 MB).' }); } if (jpeg.length < 1000) return ctx.json(res, 400, { error: 'Fotograma vacío.' }); }
+    if (presente) { try { jpeg = await leerFoto(req); } catch (e) { return ctx.json(res, 400, { error: 'Falta el fotograma (image/jpeg, máx. 5 MB).' }); } if (jpeg.length < 1000) return ctx.json(res, 400, { error: 'Fotograma vacío.' }); }
     else req.resume();
     return ctx.json(res, 200, await procesar(n, presente, jpeg, { revision: q.get('revision') === '1', origen: 'movimiento' }));
   }
@@ -1146,7 +1152,7 @@ function crear(ctx) {
   // ---------- vista de la cámara (fotograma liviano + zonas) para la pantalla ----------
   async function vista(req, res) {
     if (!tokenValido(req)) return ctx.json(res, 401, { error: 'Clave de cámara incorrecta.' });
-    let jpeg; try { jpeg = await leerFoto(req); } catch (e) { return ctx.json(res, 400, { error: 'Falta el fotograma (image/jpeg, máx. 3 MB).' }); }
+    let jpeg; try { jpeg = await leerFoto(req); } catch (e) { return ctx.json(res, 400, { error: 'Falta el fotograma (image/jpeg, máx. 5 MB).' }); }
     if (jpeg.length < 1000) return ctx.json(res, 400, { error: 'Fotograma vacío.' });
     let zonas = []; try {
       const z = JSON.parse(new URL(req.url, 'http://localhost').searchParams.get('zonas') || '[]');

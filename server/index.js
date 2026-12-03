@@ -571,7 +571,7 @@ async function api(req, res, ruta) {
   if (ruta === '/api/ventas/foto') {
     if (!yo) return json(res, 401, { error: 'Sin sesión.' });
     if (!puede(yo, 'tablet')) return json(res, 403, { error: 'No tienes permiso.' });
-    let jpeg; try { jpeg = await camara.leerFoto(req); } catch (e) { return json(res, 400, { error: 'Falta la foto (image/jpeg, máx. 3 MB).' }); }
+    let jpeg; try { jpeg = await camara.leerFoto(req); } catch (e) { return json(res, 400, { error: 'Falta la foto (image/jpeg, máx. 5 MB).' }); }
     const id = new URL(req.url, 'http://localhost').searchParams.get('id') || '', v = diaDeHoy().ventas.find(x => x.id === id);
     if (!v || jpeg.length < 1000) return json(res, 404, { error: 'No se encontró la factura de hoy.' });
     return json(res, 200, Object.assign({ ok: true }, await camara.cruzar(v, jpeg)));

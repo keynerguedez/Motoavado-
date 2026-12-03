@@ -96,6 +96,13 @@ systemctl enable -q --now motolavado-update.timer
 
 # Caddy
 cat > /etc/caddy/Caddyfile <<CADDY
+{
+  # HTTP/3 (QUIC/UDP) suele dar cortes en redes móviles/CGNAT; HTTP/2 sobre TCP es más estable.
+  servers {
+    protocols h1 h2
+  }
+}
+
 $DOMAIN {
   encode gzip
   # Si el servicio se está reiniciando (actualización), Caddy espera hasta 10 s en vez de devolver un error.

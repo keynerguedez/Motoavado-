@@ -1008,3 +1008,20 @@ test('leerFoto: acepta fotos hasta 5 MB y rechaza sin destruir el socket si pasa
   await assert.rejects(() => c.leerFoto(grande), /grande/);
   assert.equal(drained, true, 'drena el cuerpo completo para responder 400 sin provocar 502');
 });
+
+test('relectura con 1 letra confundida (M/H) no abre segunda fila y pendientes agrupa lecturas seguidas parecidas', async () => {
+  const ocupado = { 3: Object.assign({}, OCUPADO[1], { n: 3, placa: 'AM3L58E', hid: 'mwomh0001' }) };
+  const t = montar({ puentes: ocupado, historial: [{ id: 'mwomh0001', puente: 3, estado: 'alerta', placa: 'AM3L58E' }], leer: haiku(() => ({ moto: true, placa: 'AH3L58E' })), comparar: () => ({ misma: true, confianza: 'alta', motivo: 'misma moto' }) });
+  await t.ev(3, { revision: true });
+  assert.equal(t.filas().length, 1, 'AM3L58E y AH3L58E en el mismo puente no abre una moto nueva');
+  assert.equal(t.pub(3).placa, 'AM3L58E');
+  // Si ya existían dos filas seguidas parecidas en el historial, pendientes() las muestra una sola vez
+  const hace = m => new Date(Date.now() - m * 60e3).toISOString();
+  const t2 = montar({ historial: [
+    { id: 'mwomh0002', puente: 3, estado: 'alerta', placa: 'AM3L58E', llegada: hace(30), salida: hace(18) },
+    { id: 'mwomh0003', puente: 3, estado: 'espera', placa: 'AH3L58E', llegada: hace(18), salida: hace(3) },
+  ] });
+  const pend = t2.c.pendientes();
+  assert.equal(pend.n, 1, 'agrupa AM3L58E y AH3L58E seguidas en el mismo puente');
+  assert.equal(pend.items[0].lectura, 'AM3L58E');
+});

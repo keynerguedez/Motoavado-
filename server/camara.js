@@ -269,7 +269,7 @@ function crear(ctx) {
   };
   // ¿Esta placa completa encaja con la placa (o lectura parcial) que ya tiene el puente?
   function encajaPuente(pl, p) {
-    if (p.placa) return pl === p.placa;
+    if (p.placa) return cercaSuave(pl, p.placa);
     if (!p.parcial) return true;
     const nucleo = p.parcial.replace(/\?+$/, ''), abierta = nucleo.length < p.parcial.length;
     return (abierta ? pl.length >= nucleo.length : pl.length === nucleo.length) && [...nucleo].every((c, i) => c === '?' || c === pl[i]);
@@ -610,11 +610,25 @@ function crear(ctx) {
   }
 
   // Motos de hoy que ya pasaron el tiempo de gracia y todavía no tienen factura (montadas, o que bajaron sin factura): es lo que se le recuerda al encargado en su pantalla.
+  // Dos lecturas seguidas en el mismo puente con placa parecida (p. ej. AM3L58E y AH3L58E) son la misma moto y se muestran una sola vez.
   function pendientes() {
     const hoy = ctx.fechaCaracas(new Date()), ahora = Date.now();
-    const items = H.filter(e => e.dia === hoy && e.num == null && e.estado !== 'descartada' && !(e.puente === EXTRA && !e.placa && !e.parcial) && !(e.estado === 'esperando' && e.salida)).map(e => {
+    const crudas = H.filter(e => e.dia === hoy && e.num == null && e.estado !== 'descartada' && !(e.puente === EXTRA && !e.placa && !e.parcial) && !(e.estado === 'esperando' && e.salida))
+      .sort((a, b) => (a.llegada < b.llegada ? -1 : 1));
+    const grupos = [];
+    crudas.forEach(e => {
+      const l = e.placa || e.parcial || '';
+      const ant = grupos.slice().reverse().find(g => g.puente === e.puente);
+      if (ant && ant.salida && Date.parse(e.llegada) - Date.parse(ant.salida) < MISMA_MOTO_MS && l && ant.lectura && distSuave(ant.lectura, l) <= 2) {
+        ant.salida = e.salida;
+        if (e.placa && !ant.placa) { ant.placa = e.placa; ant.lectura = e.placa; }
+        return;
+      }
+      grupos.push({ id: e.id, puente: e.puente, llegada: e.llegada, salida: e.salida, placa: e.placa || '', lectura: l });
+    });
+    const items = grupos.map(e => {
       const desde = Date.parse(e.llegada), min = Math.floor((ahora - desde) / 60000), bajo = !!e.salida;
-      return { nueva: !bajo && min < MIN_GRACIA, id: e.id, puente: e.puente, lectura: e.placa || e.parcial || '', estado: bajo ? 'bajo' : 'montada', minutos: Math.max(0, min), bajoMin: bajo ? Math.floor((ahora - Date.parse(e.salida)) / 60000) : null, llegada: e.llegada };
+      return { nueva: !bajo && min < MIN_GRACIA, id: e.id, puente: e.puente, lectura: e.lectura, estado: bajo ? 'bajo' : 'montada', minutos: Math.max(0, min), bajoMin: bajo ? Math.floor((ahora - Date.parse(e.salida)) / 60000) : null, llegada: e.llegada };
     }).sort((a, b) => b.minutos - a.minutos);
     const reales = items.filter(x => !x.nueva); // las recién llegadas (menos de MIN_GRACIA) todavía pueden facturarse sin molestar: no cuentan para el aviso, pero sí se ofrecen al facturar
     return { items: reales, n: reales.length, todas: items, ahora: new Date(ahora).toISOString() };

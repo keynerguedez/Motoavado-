@@ -1044,7 +1044,8 @@ function crear(ctx) {
       p.stdin.end(entrada);
     });
   }
-  const cortarZona = (jpeg, z) => ffmpegJpeg(jpeg, 'crop=trunc(iw*' + z.w + '/2)*2:trunc(ih*' + z.h + '/2)*2:trunc(iw*' + z.x + '/2)*2:trunc(ih*' + z.y + '/2)*2');
+  // Puente 1 recibe contraluz directo del portón abierto: bajar un poco el gamma y subir contraste ayuda a leer placas quemadas en blanco sin tocar los demás puentes.
+  const cortarZona = (jpeg, z) => ffmpegJpeg(jpeg, 'crop=trunc(iw*' + z.w + '/2)*2:trunc(ih*' + z.h + '/2)*2:trunc(iw*' + z.x + '/2)*2:trunc(ih*' + z.y + '/2)*2' + (z.puente === 1 ? ',eq=gamma=0.85:contrast=1.15' : ''));
 
   // Una foto 4K llegó por FTP.
   function fotoRecibida(nombre, ruta) {

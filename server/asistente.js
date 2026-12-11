@@ -134,6 +134,7 @@ function crear(ctx) {
 
   const usaOR = () => !!process.env.OPENROUTER_API_KEY;
   const modelo = () => process.env.ASISTENTE_MODELO || (usaOR() ? 'google/gemini-3-flash-preview' : 'claude-opus-5-5');
+  const modeloRespaldo = () => process.env.ASISTENTE_MODELO_RESPALDO || 'anthropic/claude-sonnet-5.5';
   // Una llamada a la API (OpenRouter si hay OPENROUTER_API_KEY, o Anthropic directo). Devuelve { status, j } o null si no hubo respuesta.
   function llamarApi(cuerpo, beta) {
     return new Promise(done => {
@@ -174,7 +175,14 @@ function crear(ctx) {
       const cuerpo = { model: mod, max_tokens: 2000, system, tools: HERRAMIENTAS, messages: conv };
       if (!or) cuerpo.cache_control = { type: 'ephemeral' };
       if (nuevo) Object.assign(cuerpo, { output_config: { effort: 'medium' }, fallbacks: 'default' }); // si un filtro de seguridad rechaza la pregunta, la API la reintenta sola con otro modelo
-      const r = await (ctx.llamarApi || llamarApi)(cuerpo, nuevo ? 'server-side-fallback-2026-07-01' : '');
+      let r = await (ctx.llamarApi || llamarApi)(cuerpo, nuevo ? 'server-side-fallback-2026-07-01' : '');
+      if (or && (!r || r.status >= 400)) {
+        const respMod = modeloRespaldo();
+        if (respMod && respMod !== mod) {
+          console.error('asistente: falló ' + mod + ' (' + (r ? r.status : 'red') + '); usando respaldo ' + respMod);
+          r = await (ctx.llamarApi || llamarApi)(Object.assign({}, cuerpo, { model: respMod }), '');
+        }
+      }
       if (!r) return { error: 'No se pudo hablar con la IA. Revisa la conexión e inténtalo de nuevo.', archivos };
       if (ctx.registrarUso && r.j && r.j.usage) ctx.registrarUso({ funcion: 'asistente', modelo: r.j.model || mod, usage: r.j.usage });
       if (r.status !== 200 || !r.j) {

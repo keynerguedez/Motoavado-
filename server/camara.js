@@ -195,11 +195,13 @@ function crear(ctx) {
   const claveApi = () => process.env.OPENROUTER_API_KEY || process.env.ANTHROPIC_API_KEY || '';
   const modeloPrincipal = () => process.env.CAMARA_MODELO || (usaOpenRouter() ? 'qwen/qwen3-vl-235b-a22b-instruct' : 'claude-sonnet-5-5');
   const modeloRevision = () => process.env.CAMARA_MODELO_REVISION || (usaOpenRouter() ? 'google/gemini-2.5-flash-lite' : 'claude-haiku-5-5');
+  const respaldoPrincipal = () => process.env.CAMARA_MODELO_RESPALDO || 'google/gemini-3-flash-preview';
+  const respaldoRevision = () => process.env.CAMARA_REVISION_RESPALDO || 'anthropic/claude-haiku-5.5';
   let sinEsfuerzo = false;
-  function postMensajes(clave, cuerpoObj, timeoutMs, esfuerzo) {
+  function postMensajes(clave, cuerpoObj, timeoutMs, esfuerzo, respaldo) {
     const or = usaOpenRouter();
-    const enviar = conEsfuerzo => new Promise(done => {
-      const body = JSON.stringify(!or && conEsfuerzo && esfuerzo ? Object.assign({}, cuerpoObj, { output_config: { effort: esfuerzo } }) : cuerpoObj);
+    const enviar = (obj, conEsfuerzo) => new Promise(done => {
+      const body = JSON.stringify(!or && conEsfuerzo && esfuerzo ? Object.assign({}, obj, { output_config: { effort: esfuerzo } }) : obj);
       const headers = or
         ? { 'content-type': 'application/json', authorization: 'Bearer ' + clave, 'anthropic-version': '2023-06-01', 'http-referer': 'https://2-29-38-80.sslip.io', 'x-title': 'Motolavado R1', 'content-length': Buffer.byteLength(body) }
         : { 'content-type': 'application/json', 'x-api-key': clave, 'anthropic-version': '2023-06-01', 'content-length': Buffer.byteLength(body) };
@@ -210,8 +212,12 @@ function crear(ctx) {
       r.end(body);
     });
     return (async () => {
-      let r = await enviar(!sinEsfuerzo);
-      if (!or && r && r.status === 400 && esfuerzo && !sinEsfuerzo && /effort|output_config/i.test(r.t)) { sinEsfuerzo = true; console.error('camara: la API rechazó el parámetro effort; se envía sin él'); r = await enviar(false); }
+      let r = await enviar(cuerpoObj, !sinEsfuerzo);
+      if (!or && r && r.status === 400 && esfuerzo && !sinEsfuerzo && /effort|output_config/i.test(r.t)) { sinEsfuerzo = true; console.error('camara: la API rechazó el parámetro effort; se envía sin él'); r = await enviar(cuerpoObj, false); }
+      if (or && respaldo && respaldo !== cuerpoObj.model && (!r || r.status >= 400)) {
+        console.error('camara: falló ' + cuerpoObj.model + ' (' + (r ? r.status : 'red') + '); usando respaldo ' + respaldo);
+        r = await enviar(Object.assign({}, cuerpoObj, { model: respaldo }), false);
+      }
       return r;
     })();
   }
@@ -304,7 +310,7 @@ function crear(ctx) {
         { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpeg.toString('base64') } },
         { type: 'text', text: opc.placaSolo ? 'Esta imagen es un recorte ampliado de la placa de una moto venezolana. Responde solo JSON: {"placa":"ABC123","segura":true}. "placa" son los 6 a 8 letras y números de la placa; si no estás seguro de cada carácter, deja "placa":"" y "segura":false, y en "parcial" escribe los que sí distingues con "?" en los dudosos (ejemplo: {"placa":"","segura":false,"parcial":"AR8U65?"}). Fíjate bien en M/H, 8/B, 0/O/D, 5/S, 1/I y 2/Z. Nunca inventes un carácter que no se vea.' : (process.env.CAMARA_PRUEBA === '1' ? 'MODO DE PRUEBA: un cartón o papel con una placa escrita cuenta como la moto (moto:true). ' : '') + 'Es una foto de una rampa de un lavadero de motos. Responde solo JSON: {"moto":true,"placa":"ABC123","segura":true}. "moto" es true solo si ves una moto sobre la rampa (aunque esté a medias, mojada o sin placa visible); es false si solo hay personas, cubetas, mangueras, herramientas, el piso o la rampa vacía. "placa" es la placa venezolana (6 a 8 letras y números); si no se ve completa o no estás seguro de cada carácter, deja "placa":"" y "segura":false, y en "parcial" escribe los caracteres que sí distingues, en su posición, con "?" en cada uno que no ves o no estás seguro (ejemplo: {"moto":true,"placa":"","segura":false,"parcial":"AB1C??"}). Nunca inventes un carácter que no se vea. Si la moto no tiene placa o está tapada, deja "placa":"" y "parcial":""; no tomes números de otras motos, cascos, carteles, ropa o calcomanías. Además añade "caja": el rectángulo donde está la placa, como fracciones del ancho y alto de la imagen, {"x":0.42,"y":0.55,"w":0.12,"h":0.05} (x e y son la esquina superior izquierda), o null si no la ves. Añade también "cortada": true si lo que ves de la moto está cortado por el borde de la imagen (solo un trozo de una moto que está fuera de la rampa), o false si la moto aparece entera sobre la rampa.' }] }],
     }, !usaOpenRouter() && /haiku/.test(modelo) ? { thinking: { type: 'disabled' } } : {});
-    return postMensajes(clave, cuerpoObj, 20000, esBarato ? null : ESFUERZO_LECTURA).then(resp => {
+    return postMensajes(clave, cuerpoObj, 20000, esBarato ? null : ESFUERZO_LECTURA, esBarato ? respaldoRevision() : respaldoPrincipal()).then(resp => {
       if (!resp) return { moto: null, placa: '', motivo: 'error' };
       const t = resp.t;
       usoApi(opc.placaSolo ? 'lectura-ampliada' : esBarato ? 'moto-haiku' : 'lectura-placa', modelo, t);
@@ -331,7 +337,7 @@ function crear(ctx) {
     const cuerpoObj = { model: modelo, max_tokens: 1500, messages: [{ role: 'user', content: [
       { type: 'text', text: 'Foto 1 (la tomó el encargado al registrar la moto):' }, img(a), { type: 'text', text: 'Foto 2 (cámara fija sobre el puente de lavado):' }, img(b),
       { type: 'text', text: 'Son de un lavadero de motos. ¿La moto de la foto 1 es la misma que la moto montada en el puente de la foto 2? Compara color, tipo, marca, maletas, carenado, accesorios y estado; ignora personas, fondo y luz. Responde solo JSON: {"misma":true,"confianza":"alta","motivo":"frase corta"}. "misma" es true, false, o null si no puedes saberlo; "confianza" es "alta", "media" o "baja"; "motivo" es una frase de menos de 20 palabras con lo que viste (qué coincide o qué difiere).' }] }] };
-    return postMensajes(clave, cuerpoObj, 30000, ESFUERZO_COMPARAR).then(resp => {
+    return postMensajes(clave, cuerpoObj, 30000, ESFUERZO_COMPARAR, respaldoPrincipal()).then(resp => {
       if (!resp) return { misma: null };
       const t = resp.t;
       usoApi('comparar-fotos', modelo, t);

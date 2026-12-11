@@ -1057,3 +1057,29 @@ test('leerPlaca con OPENROUTER_API_KEY envía a openrouter.ai/api/v1/messages co
     if (or0 === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = or0;
   }
 });
+
+test('leerPlaca en OpenRouter cae automáticamente al modelo de respaldo si el primario devuelve error', async () => {
+  const https = require('https'), original = https.request, EventEmitter = require('events');
+  const modelos = [];
+  https.request = (opts, cb) => {
+    const req = new EventEmitter();
+    req.end = body => {
+      const j = JSON.parse(body); modelos.push(j.model);
+      const res = new EventEmitter(); res.statusCode = modelos.length === 1 ? 503 : 200; cb(res);
+      res.emit('data', modelos.length === 1 ? '{"error":{"message":"overloaded"}}'
+        : JSON.stringify({ model: j.model, content: [{ type: 'text', text: '{"moto":true,"placa":"AB1C23D","segura":true}' }], usage: { input_tokens: 150, output_tokens: 12, cost: 0.0001 } }));
+      res.emit('end');
+    };
+    return req;
+  };
+  const or0 = process.env.OPENROUTER_API_KEY; process.env.OPENROUTER_API_KEY = 'or-prueba-respaldo';
+  try {
+    const c = crear({ DATA: fs.mkdtempSync(path.join(os.tmpdir(), 'motolavado-orfb-')), json: () => {}, fechaCaracas: () => HOY, ventasDeHoy: () => [] });
+    const r = await c.leerPlaca(Buffer.alloc(100, 1));
+    assert.equal(r.placa, 'AB1C23D');
+    assert.deepEqual(modelos, ['qwen/qwen3-vl-235b-a22b-instruct', 'google/gemini-3-flash-preview']);
+  } finally {
+    https.request = original;
+    if (or0 === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = or0;
+  }
+});

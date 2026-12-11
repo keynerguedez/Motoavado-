@@ -92,6 +92,11 @@ test('asistente: con OPENROUTER_API_KEY usa modelo de OpenRouter, max_tokens aco
     assert.equal(c.cache_control, undefined);
     assert.equal(c.fallbacks, undefined);
     assert.match(c.system, /ALCANCE ESTRICTO/);
+    // Si el modelo primario falla (503), reintenta automáticamente con el modelo de respaldo
+    const t2 = montar([{ status: 503, j: { error: { message: 'down' } } }, dice('Vendimos $10.')]);
+    const r2 = await t2.a.responder([{ rol: 'usuario', texto: '¿Cuánto vendimos?' }]);
+    assert.equal(r2.respuesta, 'Vendimos $10.');
+    assert.deepEqual(t2.llamadas.map(x => x.cuerpo.model), ['google/gemini-3-flash-preview', 'anthropic/claude-sonnet-5.5']);
   } finally {
     if (or0 === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = or0;
   }

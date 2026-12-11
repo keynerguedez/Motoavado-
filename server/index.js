@@ -612,7 +612,7 @@ async function api(req, res, ruta) {
   if (ruta === '/api/asistente') {
     if (!puede(yo, 'admin')) return json(res, 403, { error: 'Solo Administración puede usar el asistente.' });
     // Cada pregunta cuesta dinero: una a la vez por persona y un tope por día.
-    const hoy = fechaCaracas(new Date()), tope = Number(process.env.ASISTENTE_MAX_DIA) || 150;
+    const hoy = fechaCaracas(new Date()), tope = Number(process.env.ASISTENTE_MAX_DIA) || 50;
     if (preguntas.dia !== hoy) preguntas = { dia: hoy, n: 0 };
     if (preguntando.has(yo.id)) return json(res, 429, { error: 'Todavía estoy respondiendo la pregunta anterior.' });
     if (preguntas.n >= tope) return json(res, 429, { error: 'Se llegó al máximo de ' + tope + ' preguntas por hoy.' });

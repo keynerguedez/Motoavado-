@@ -1025,3 +1025,35 @@ test('relectura con 1 letra confundida (M/H) no abre segunda fila y pendientes a
   assert.equal(pend.n, 1, 'agrupa AM3L58E y AH3L58E seguidas en el mismo puente');
   assert.equal(pend.items[0].lectura, 'AM3L58E');
 });
+
+test('leerPlaca con OPENROUTER_API_KEY envía a openrouter.ai/api/v1/messages con qwen3-vl y sin parámetros exclusivos de Anthropic', async () => {
+  const https = require('https'), original = https.request, EventEmitter = require('events');
+  const vistos = [];
+  https.request = (opts, cb) => {
+    const req = new EventEmitter();
+    req.end = body => {
+      vistos.push({ host: opts.hostname, path: opts.path, auth: opts.headers.authorization, body: JSON.parse(body) });
+      const res = new EventEmitter(); res.statusCode = 200; cb(res);
+      res.emit('data', JSON.stringify({ model: 'qwen/qwen3-vl-235b-a22b-instruct', content: [{ type: 'text', text: '{"moto":true,"placa":"AM3L58E","segura":true}' }], usage: { input_tokens: 200, output_tokens: 15, cost: 0.00007 } }));
+      res.emit('end');
+    };
+    return req;
+  };
+  const or0 = process.env.OPENROUTER_API_KEY; process.env.OPENROUTER_API_KEY = 'or-prueba-cam';
+  try {
+    const registros = [];
+    const c = crear({ DATA: fs.mkdtempSync(path.join(os.tmpdir(), 'motolavado-or-')), json: () => {}, fechaCaracas: () => HOY, ventasDeHoy: () => [], registrarUso: r => registros.push(r) });
+    const r = await c.leerPlaca(Buffer.alloc(100, 1));
+    assert.equal(r.placa, 'AM3L58E');
+    assert.equal(vistos[0].host, 'openrouter.ai');
+    assert.equal(vistos[0].path, '/api/v1/messages');
+    assert.equal(vistos[0].auth, 'Bearer or-prueba-cam');
+    assert.equal(vistos[0].body.model, 'qwen/qwen3-vl-235b-a22b-instruct');
+    assert.equal(vistos[0].body.output_config, undefined);
+    assert.equal(vistos[0].body.thinking, undefined);
+    assert.equal(registros[0].usage.cost, 0.00007);
+  } finally {
+    https.request = original;
+    if (or0 === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = or0;
+  }
+});

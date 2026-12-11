@@ -189,14 +189,21 @@ function crear(ctx) {
     });
   }
 
-  // Llamada a la API de Mensajes. El esfuerzo de razonamiento (output_config.effort) se baja para leer una placa o comparar dos fotos: es percepción, no necesita pensar mucho, y los tokens de salida
-  // (el razonamiento incluido) son lo más caro. Si la API rechazara el parámetro, se deja de enviar y todo sigue funcionando como antes. Devuelve { t: cuerpo, status } o null si falló la conexión.
+  // Llamada a la API de Mensajes (OpenRouter si hay OPENROUTER_API_KEY, o Anthropic directo).
+  // En Anthropic el esfuerzo de razonamiento (output_config.effort) se baja para leer una placa o comparar dos fotos; si la API lo rechaza, se deja de enviar.
+  const usaOpenRouter = () => !!process.env.OPENROUTER_API_KEY;
+  const claveApi = () => process.env.OPENROUTER_API_KEY || process.env.ANTHROPIC_API_KEY || '';
+  const modeloPrincipal = () => process.env.CAMARA_MODELO || (usaOpenRouter() ? 'qwen/qwen3-vl-235b-a22b-instruct' : 'claude-sonnet-5-5');
+  const modeloRevision = () => process.env.CAMARA_MODELO_REVISION || (usaOpenRouter() ? 'google/gemini-2.5-flash-lite' : 'claude-haiku-5-5');
   let sinEsfuerzo = false;
   function postMensajes(clave, cuerpoObj, timeoutMs, esfuerzo) {
+    const or = usaOpenRouter();
     const enviar = conEsfuerzo => new Promise(done => {
-      const body = JSON.stringify(conEsfuerzo && esfuerzo ? Object.assign({}, cuerpoObj, { output_config: { effort: esfuerzo } }) : cuerpoObj);
-      const r = https.request({ hostname: 'api.anthropic.com', path: '/v1/messages', method: 'POST', timeout: timeoutMs,
-        headers: { 'content-type': 'application/json', 'x-api-key': clave, 'anthropic-version': '2023-06-01', 'content-length': Buffer.byteLength(body) } }, res => {
+      const body = JSON.stringify(!or && conEsfuerzo && esfuerzo ? Object.assign({}, cuerpoObj, { output_config: { effort: esfuerzo } }) : cuerpoObj);
+      const headers = or
+        ? { 'content-type': 'application/json', authorization: 'Bearer ' + clave, 'anthropic-version': '2023-06-01', 'http-referer': 'https://2-29-38-80.sslip.io', 'x-title': 'Motolavado R1', 'content-length': Buffer.byteLength(body) }
+        : { 'content-type': 'application/json', 'x-api-key': clave, 'anthropic-version': '2023-06-01', 'content-length': Buffer.byteLength(body) };
+      const r = https.request({ hostname: or ? 'openrouter.ai' : 'api.anthropic.com', path: or ? '/api/v1/messages' : '/v1/messages', method: 'POST', timeout: timeoutMs, headers }, res => {
         let t = ''; res.on('data', c => { t += c; }); res.on('end', () => done({ t, status: res.statusCode }));
       });
       r.on('error', () => done(null)); r.on('timeout', () => { r.destroy(); done(null); });
@@ -204,7 +211,7 @@ function crear(ctx) {
     });
     return (async () => {
       let r = await enviar(!sinEsfuerzo);
-      if (r && r.status === 400 && esfuerzo && !sinEsfuerzo && /effort|output_config/i.test(r.t)) { sinEsfuerzo = true; console.error('camara: la API rechazó el parámetro effort; se envía sin él'); r = await enviar(false); }
+      if (!or && r && r.status === 400 && esfuerzo && !sinEsfuerzo && /effort|output_config/i.test(r.t)) { sinEsfuerzo = true; console.error('camara: la API rechazó el parámetro effort; se envía sin él'); r = await enviar(false); }
       return r;
     })();
   }
@@ -286,21 +293,21 @@ function crear(ctx) {
   }
   function leerPlaca(jpeg, modeloForzado, opc) {
     opc = opc || {};
-    const clave = process.env.ANTHROPIC_API_KEY;
+    const clave = claveApi();
     if (!clave) return Promise.resolve({ moto: null, placa: '', motivo: 'sin-lector' });
-    const modelo = modeloForzado || process.env.CAMARA_MODELO || 'claude-sonnet-5-5';
+    const modelo = modeloForzado || modeloPrincipal(), esBarato = !!modeloForzado || /haiku|flash-lite/i.test(modelo);
     // max_tokens holgado: si el modelo piensa antes de responder, esos tokens salen del mismo cupo y con uno corto el texto llega vacío.
-    // Haiku piensa por defecto y admite apagarlo; los demás modelos rechazan ese parámetro, así que solo se manda a Haiku.
+    // Haiku directo en Anthropic piensa por defecto y admite apagarlo; los demás modelos rechazan ese parámetro.
     const cuerpoObj = Object.assign({
       model: modelo, max_tokens: 1500,
       messages: [{ role: 'user', content: [
         { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpeg.toString('base64') } },
         { type: 'text', text: opc.placaSolo ? 'Esta imagen es un recorte ampliado de la placa de una moto venezolana. Responde solo JSON: {"placa":"ABC123","segura":true}. "placa" son los 6 a 8 letras y números de la placa; si no estás seguro de cada carácter, deja "placa":"" y "segura":false, y en "parcial" escribe los que sí distingues con "?" en los dudosos (ejemplo: {"placa":"","segura":false,"parcial":"AR8U65?"}). Fíjate bien en M/H, 8/B, 0/O/D, 5/S, 1/I y 2/Z. Nunca inventes un carácter que no se vea.' : (process.env.CAMARA_PRUEBA === '1' ? 'MODO DE PRUEBA: un cartón o papel con una placa escrita cuenta como la moto (moto:true). ' : '') + 'Es una foto de una rampa de un lavadero de motos. Responde solo JSON: {"moto":true,"placa":"ABC123","segura":true}. "moto" es true solo si ves una moto sobre la rampa (aunque esté a medias, mojada o sin placa visible); es false si solo hay personas, cubetas, mangueras, herramientas, el piso o la rampa vacía. "placa" es la placa venezolana (6 a 8 letras y números); si no se ve completa o no estás seguro de cada carácter, deja "placa":"" y "segura":false, y en "parcial" escribe los caracteres que sí distingues, en su posición, con "?" en cada uno que no ves o no estás seguro (ejemplo: {"moto":true,"placa":"","segura":false,"parcial":"AB1C??"}). Nunca inventes un carácter que no se vea. Si la moto no tiene placa o está tapada, deja "placa":"" y "parcial":""; no tomes números de otras motos, cascos, carteles, ropa o calcomanías. Además añade "caja": el rectángulo donde está la placa, como fracciones del ancho y alto de la imagen, {"x":0.42,"y":0.55,"w":0.12,"h":0.05} (x e y son la esquina superior izquierda), o null si no la ves. Añade también "cortada": true si lo que ves de la moto está cortado por el borde de la imagen (solo un trozo de una moto que está fuera de la rampa), o false si la moto aparece entera sobre la rampa.' }] }],
-    }, /haiku/.test(modelo) ? { thinking: { type: 'disabled' } } : {});
-    return postMensajes(clave, cuerpoObj, 20000, /haiku/.test(modelo) ? null : ESFUERZO_LECTURA).then(resp => {
+    }, !usaOpenRouter() && /haiku/.test(modelo) ? { thinking: { type: 'disabled' } } : {});
+    return postMensajes(clave, cuerpoObj, 20000, esBarato ? null : ESFUERZO_LECTURA).then(resp => {
       if (!resp) return { moto: null, placa: '', motivo: 'error' };
       const t = resp.t;
-      usoApi(opc.placaSolo ? 'lectura-ampliada' : /haiku/.test(modelo) ? 'moto-haiku' : 'lectura-placa', modelo, t);
+      usoApi(opc.placaSolo ? 'lectura-ampliada' : esBarato ? 'moto-haiku' : 'lectura-placa', modelo, t);
       try {
         const txt = (JSON.parse(t).content || []).map(x => x.text || '').join('');
         const j = JSON.parse(/\{[\s\S]*\}/.exec(txt)[0]);
@@ -318,16 +325,16 @@ function crear(ctx) {
   // ---------- cruce de la foto del encargado con la foto del puente ----------
   // Dos fotos a Claude: ¿es la misma moto? Se comparan color, tipo, accesorios… no las personas ni el fondo.
   function compararFotos(a, b) {
-    const clave = process.env.ANTHROPIC_API_KEY;
+    const clave = claveApi(), modelo = modeloPrincipal();
     if (!clave) return Promise.resolve({ misma: null });
     const img = j => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: j.toString('base64') } });
-    const cuerpoObj = { model: process.env.CAMARA_MODELO || 'claude-sonnet-5-5', max_tokens: 1500, messages: [{ role: 'user', content: [
+    const cuerpoObj = { model: modelo, max_tokens: 1500, messages: [{ role: 'user', content: [
       { type: 'text', text: 'Foto 1 (la tomó el encargado al registrar la moto):' }, img(a), { type: 'text', text: 'Foto 2 (cámara fija sobre el puente de lavado):' }, img(b),
       { type: 'text', text: 'Son de un lavadero de motos. ¿La moto de la foto 1 es la misma que la moto montada en el puente de la foto 2? Compara color, tipo, marca, maletas, carenado, accesorios y estado; ignora personas, fondo y luz. Responde solo JSON: {"misma":true,"confianza":"alta","motivo":"frase corta"}. "misma" es true, false, o null si no puedes saberlo; "confianza" es "alta", "media" o "baja"; "motivo" es una frase de menos de 20 palabras con lo que viste (qué coincide o qué difiere).' }] }] };
     return postMensajes(clave, cuerpoObj, 30000, ESFUERZO_COMPARAR).then(resp => {
       if (!resp) return { misma: null };
       const t = resp.t;
-      usoApi('comparar-fotos', process.env.CAMARA_MODELO || 'claude-sonnet-5-5', t);
+      usoApi('comparar-fotos', modelo, t);
       try {
         const txt = (JSON.parse(t).content || []).map(x => x.text || '').join('');
         const j = JSON.parse(/\{[\s\S]*\}/.exec(txt)[0]);
@@ -875,7 +882,7 @@ function crear(ctx) {
       guardarFoto(true);
     };
     const libera = () => { avisar('info', nombre(n) + ': ya no se ve la moto.'); hSalida(p); S.puentes[n - 1] = { n, estado: 'libre' }; S.vistas = Math.max(0, S.vistas - 1); guardar(); return { ok: true, estado: 'libre' }; };
-    const modeloBarato = process.env.CAMARA_MODELO_REVISION || 'claude-haiku-5-5';
+    const modeloBarato = modeloRevision();
     // Revisión de zona quieta: cada cierto tiempo se mira la zona igual, por si hay una moto que ya estaba montada
     // o que el detector de movimiento no notó, y para saber si la moto que estaba ya se fue.
     if (opc.revision) {

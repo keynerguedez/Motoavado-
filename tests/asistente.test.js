@@ -74,8 +74,27 @@ test('asistente: errores de herramienta, de la API y sin clave no rompen nada', 
   const repite = montar(Array.from({ length: 20 }, () => usa('consultar_camara', { dia: '2026-11-01' })));
   await repite.a.responder([{ rol: 'usuario', texto: 'x' }]);
   assert.equal(repite.llamadas.length, 8, 'hay un tope de pasos por pregunta');
-  const clave = process.env.ANTHROPIC_API_KEY; delete process.env.ANTHROPIC_API_KEY;
-  try { assert.match((await montar([]).a.responder([{ rol: 'usuario', texto: 'x' }])).error, /no está configurado/); } finally { process.env.ANTHROPIC_API_KEY = clave; }
+  const clave = process.env.ANTHROPIC_API_KEY, orKey = process.env.OPENROUTER_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY; delete process.env.OPENROUTER_API_KEY;
+  try { assert.match((await montar([]).a.responder([{ rol: 'usuario', texto: 'x' }])).error, /no está configurado/); }
+  finally { process.env.ANTHROPIC_API_KEY = clave; if (orKey !== undefined) process.env.OPENROUTER_API_KEY = orKey; }
+});
+
+test('asistente: con OPENROUTER_API_KEY usa modelo de OpenRouter, max_tokens acotado y regla de alcance estricto', async () => {
+  const or0 = process.env.OPENROUTER_API_KEY; process.env.OPENROUTER_API_KEY = 'or-clave-prueba';
+  try {
+    const t = montar([dice('Solo puedo ayudarte con consultas y reportes de Moto Lavado R1.')]);
+    const r = await t.a.responder([{ rol: 'usuario', texto: 'dame una receta de arepas' }]);
+    assert.match(r.respuesta, /Moto Lavado R1/);
+    const c = t.llamadas[0].cuerpo;
+    assert.equal(c.model, 'google/gemini-3-flash-preview');
+    assert.equal(c.max_tokens, 2000);
+    assert.equal(c.cache_control, undefined);
+    assert.equal(c.fallbacks, undefined);
+    assert.match(c.system, /ALCANCE ESTRICTO/);
+  } finally {
+    if (or0 === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = or0;
+  }
 });
 
 test('excel: columnas más allá de la Z, montos con formato y sin logo ni total si no se piden', () => {

@@ -9,6 +9,11 @@ const PRECIOS_BASE = {
   'claude-sonnet-5': { in: 2.00, out: 10.00 },
   'claude-opus-5-5': { in: 4.00, out: 20.00 },
   'claude-haiku-4-5': { in: 1.00, out: 5.00 },
+  'qwen/qwen3-vl-235b-a22b-instruct': { in: 0.21, out: 1.90 },
+  'google/gemini-2.5-flash-lite': { in: 0.10, out: 0.40 },
+  'google/gemini-3-flash-preview': { in: 0.50, out: 3.00 },
+  'anthropic/claude-haiku-5.5': { in: 0.10, out: 0.50 },
+  'anthropic/claude-sonnet-5.5': { in: 2.00, out: 10.00, cr: 0.10 },
 };
 const ETIQUETAS = { 'moto-haiku': '¿Hay moto? (revisión barata)', 'lectura-placa': 'Leer la placa', 'lectura-ampliada': 'Leer la placa ampliada', 'comparar-fotos': 'Comparar fotos', 'asistente': 'Asistente (chat)' };
 
@@ -24,11 +29,13 @@ function crear(ctx) {
     try {
       const u = d.usage || {}, hoy = ctx.fechaCaracas(new Date());
       const r = { t: new Date().toISOString(), dia: hoy, modelo: String(d.modelo || ''), funcion: String(d.funcion || ''), in: u.input_tokens || 0, out: u.output_tokens || 0, cr: u.cache_read_input_tokens || 0, cw: u.cache_creation_input_tokens || 0 };
+      if (typeof u.cost === 'number' && isFinite(u.cost) && u.cost >= 0) r.cost = u.cost;
       if (!d.usage) r.sinUso = true;
       fs.appendFile(archivo(hoy.slice(0, 7)), JSON.stringify(r) + '\n', { mode: 0o600 }, () => {});
     } catch (e) {}
   }
   function costo(r, P) {
+    if (typeof r.cost === 'number' && isFinite(r.cost) && r.cost >= 0) return r.cost;
     const p = P[r.modelo]; if (!p) return null;
     const cr = p.cr != null ? p.cr : p.in * 0.1, cw = p.cw != null ? p.cw : p.in * 1.25;
     return (r.in * p.in + r.out * p.out + r.cr * cr + r.cw * cw) / 1e6;

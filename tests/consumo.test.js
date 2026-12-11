@@ -54,10 +54,19 @@ test('un modelo sin precio se marca "sin precio" y el archivo de precios del due
   assert.equal(f.sinPrecio, false); assert.ok(Math.abs(f.costo - 20 / 1e6) < 1e-12);
 });
 
+test('si la respuesta trae usage.cost (OpenRouter), se usa ese costo exacto sin necesitar tabla de precios', async () => {
+  const { c } = montar();
+  c.registrar({ funcion: 'lectura-placa', modelo: 'modelo/nuevo-openrouter', usage: { input_tokens: 500, output_tokens: 40, cost: 0.00042 } });
+  await ESPERA(80);
+  const f = c.resumen().delDia.filas[0];
+  assert.equal(f.sinPrecio, false);
+  assert.ok(Math.abs(f.costo - 0.00042) < 1e-12);
+});
+
 test('las dos llamadas a la API de camara.js siguen registrando su consumo', () => {
   const src = fs.readFileSync(path.join(__dirname, '../server/camara.js'), 'utf8');
-  assert.match(src, /usoApi\(opc\.placaSolo \? 'lectura-ampliada' : \/haiku\/\.test\(modelo\) \? 'moto-haiku' : 'lectura-placa', modelo, t\)/);
+  assert.match(src, /usoApi\(opc\.placaSolo \? 'lectura-ampliada' : esBarato \? 'moto-haiku' : 'lectura-placa', modelo, t\)/);
   assert.match(src, /usoApi\('comparar-fotos'/);
-  assert.equal((src.match(/hostname: 'api\.anthropic\.com'/g) || []).length, 1, 'toda llamada a la API pasa por postMensajes; si se añade otra hay que registrar su consumo');
+  assert.equal((src.match(/hostname: or \? 'openrouter\.ai' : 'api\.anthropic\.com'/g) || []).length, 1, 'toda llamada a la API pasa por postMensajes; si se añade otra hay que registrar su consumo');
   assert.equal((src.match(/return postMensajes\(clave/g) || []).length, 2, 'leerPlaca y compararFotos usan postMensajes');
 });

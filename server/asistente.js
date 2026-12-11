@@ -132,13 +132,17 @@ function crear(ctx) {
     throw new Error('Herramienta desconocida.');
   }
 
-  const modelo = () => process.env.ASISTENTE_MODELO || 'claude-opus-5-5';
-  // Una llamada a la API. Devuelve { status, j } o null si no hubo respuesta.
+  const usaOR = () => !!process.env.OPENROUTER_API_KEY;
+  const modelo = () => process.env.ASISTENTE_MODELO || (usaOR() ? 'google/gemini-3-flash-preview' : 'claude-opus-5-5');
+  // Una llamada a la API (OpenRouter si hay OPENROUTER_API_KEY, o Anthropic directo). Devuelve { status, j } o null si no hubo respuesta.
   function llamarApi(cuerpo, beta) {
     return new Promise(done => {
-      const body = JSON.stringify(cuerpo), headers = { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-length': Buffer.byteLength(body) };
-      if (beta) headers['anthropic-beta'] = beta;
-      const r = https.request({ hostname: 'api.anthropic.com', path: '/v1/messages', method: 'POST', timeout: 150000, headers }, res => {
+      const or = usaOR(), body = JSON.stringify(cuerpo);
+      const headers = or
+        ? { 'content-type': 'application/json', authorization: 'Bearer ' + process.env.OPENROUTER_API_KEY, 'anthropic-version': '2023-06-01', 'http-referer': 'https://2-29-38-80.sslip.io', 'x-title': 'Motolavado R1', 'content-length': Buffer.byteLength(body) }
+        : { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-length': Buffer.byteLength(body) };
+      if (!or && beta) headers['anthropic-beta'] = beta;
+      const r = https.request({ hostname: or ? 'openrouter.ai' : 'api.anthropic.com', path: or ? '/api/v1/messages' : '/v1/messages', method: 'POST', timeout: 150000, headers }, res => {
         const partes = []; res.on('data', c => partes.push(c)); res.on('end', () => { let j = null; try { j = JSON.parse(Buffer.concat(partes).toString('utf8')); } catch (e) {} done({ status: res.statusCode, j }); });
         res.on('error', () => done(null));
       });
@@ -149,6 +153,7 @@ function crear(ctx) {
   function instrucciones() {
     const hoy = ctx.fechaCaracas(new Date()), tasa = ctx.tasa && ctx.tasa();
     return 'Eres el asistente de Moto Lavado, un lavadero de motos en Venezuela. Respondes al dueño o administrador sobre el negocio. Hoy es ' + DIAS[new Date(hoy + 'T12:00:00Z').getUTCDay()] + ' ' + hoy + '.' + (tasa ? ' Tasa euro BCV de hoy: Bs ' + tasa + ' por dólar.' : '')
+      + '\n- ALCANCE ESTRICTO: SOLO respondes consultas, análisis y reportes sobre Moto Lavado R1 (ventas, cobros, clientes, lavadores, comisiones, cámara y archivos Excel del negocio). Si te preguntan o piden cualquier tema ajeno (tareas personales, programación, cartas, traducciones, recetas, consejos generales, entretenimiento, etc.), recházalo en una sola frase corta: "Solo puedo ayudarte con consultas y reportes de Moto Lavado R1." No desarrolles ni respondas temas fuera del negocio.'
       + '\n- Responde en español, directo y breve. Las cifras salen siempre de las herramientas: nunca las inventes ni las estimes sin decirlo.'
       + '\n- Los montos están en dólares. "cobrado" no incluye las facturas pendientes de cobro.'
       + '\n- Si preguntan por algo que las herramientas no tienen (gastos, préstamos a lavadores, comisiones ya pagadas, inventario), dilo claramente. Las comisiones usuales son 2 % de lo facturado para el encargado y, para lavadores, $1 por lavado y $1,50 por pulitura menos 10 % de productos; si las calculas, di que usaste esas reglas.'
@@ -159,14 +164,15 @@ function crear(ctx) {
 
   // mensajes: [{ rol: 'usuario' | 'asistente', texto }] con la conversación; el último es la pregunta.
   async function responder(mensajes) {
-    if (!process.env.ANTHROPIC_API_KEY) return { error: 'El asistente no está configurado en este servidor.' };
+    if (!process.env.OPENROUTER_API_KEY && !process.env.ANTHROPIC_API_KEY) return { error: 'El asistente no está configurado en este servidor.' };
     let l = (Array.isArray(mensajes) ? mensajes : []).slice(-16).map(m => ({ role: m && m.rol === 'asistente' ? 'assistant' : 'user', content: String((m && m.texto) || '').trim().slice(0, 4000) })).filter(m => m.content);
     while (l.length && l[0].role !== 'user') l = l.slice(1);
     if (!l.length || l[l.length - 1].role !== 'user') return { error: 'Escribe tu pregunta.' };
-    const mod = modelo(), nuevo = /(opus|sonnet|fable)-5/.test(mod), archivos = [], conv = l, system = instrucciones();
+    const or = usaOR(), mod = modelo(), nuevo = !or && /(opus|sonnet|fable)-5/.test(mod), archivos = [], conv = l, system = instrucciones();
     const textoDe = c => (c || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
     for (let vuelta = 0; vuelta < MAX_VUELTAS; vuelta++) {
-      const cuerpo = { model: mod, max_tokens: 16000, system, tools: HERRAMIENTAS, messages: conv, cache_control: { type: 'ephemeral' } };
+      const cuerpo = { model: mod, max_tokens: 2000, system, tools: HERRAMIENTAS, messages: conv };
+      if (!or) cuerpo.cache_control = { type: 'ephemeral' };
       if (nuevo) Object.assign(cuerpo, { output_config: { effort: 'medium' }, fallbacks: 'default' }); // si un filtro de seguridad rechaza la pregunta, la API la reintenta sola con otro modelo
       const r = await (ctx.llamarApi || llamarApi)(cuerpo, nuevo ? 'server-side-fallback-2026-07-01' : '');
       if (!r) return { error: 'No se pudo hablar con la IA. Revisa la conexión e inténtalo de nuevo.', archivos };

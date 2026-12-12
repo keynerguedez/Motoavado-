@@ -1258,7 +1258,6 @@ function cierreExtra(c){
   cm.repetidas.forEach(function(x){rev.push("Misma placa repetida: "+x.placa+" en "+x.facturas.map(function(n){return "#"+n}).join(" y "))});
   cm.tardias.forEach(function(x){rev.push("Facturada "+x.minutos+" min después de bajar: #"+x.num+" "+x.placa)});
   if(rev.length){L.push("","PARA REVISAR");rev.forEach(function(x){L.push(x)})}
-  if(co.dia!=null)L.push("","CONSUMO DE IA (OPENROUTER)","Consumo del día: $"+co.dia.toFixed(2)+" ("+co.llamadas+" llamadas)"+(co.mes!=null?" · mes $"+co.mes.toFixed(2):"")+(co.proyeccion!=null?" · ritmo del mes ≈ $"+Math.round(co.proyeccion):""));
   return L.join("\n");
 }
 /* Abre WhatsApp con un texto: en teléfono o tablet, el menú de compartir; en computador, WhatsApp Web (con el texto puesto si es corto; si es largo queda copiado para pegarlo). */
@@ -1460,15 +1459,11 @@ function compartirWa(o){
 var CO=null;
 function usd4(n){return "$"+(n<1?n.toFixed(4):n.toFixed(2))}
 function loadConsumo(){
-  if(!window.__yo)return;
-  fetch("/api/consumo"+(ADIA?"?dia="+encodeURIComponent(ADIA):"")).then(function(r){return r.ok?r.json():null}).then(function(j){if(!j)return;CO=j;renderConsumo()}).catch(function(){});
+  // El consumo de IA se sigue registrando en el servidor (/api/consumo), pero se mantiene oculto en la pantalla de Administración.
+  var card=$("a-co-card"); if(card)card.hidden=true;
 }
 function renderConsumo(){
-  var card=$("a-co-card"); if(!CO||!card)return; card.hidden=false;
-  var d=CO.delDia, m=CO.delMes, nom=ADIA?"el día elegido":"hoy";
-  $("a-co-dia").textContent=CO.dia;
-  $("a-co-kpis").innerHTML=[[usd4(d.costo)+(d.sinPrecio?"+":""),"Costo "+nom+" · "+d.llamadas+" llamadas"],[usd4(m.costo)+(m.sinPrecio?"+":""),"Costo del mes "+CO.mes+" · "+m.llamadas+" llamadas"],[CO.proyeccion!=null?usd4(CO.proyeccion):"–","Proyección del mes al ritmo actual"]].map(function(k){return '<div class="card kpi"><b class="num">'+k[0]+'</b><span>'+k[1]+'</span></div>'}).join("");
-  $("a-co-rows").innerHTML=d.filas.length?d.filas.map(function(f){return '<tr><td>'+esc(f.etiqueta)+'</td><td class="note">'+esc(f.modelo)+'</td><td class="r num">'+f.llamadas+'</td><td class="r num">'+f.entrada.toLocaleString("es-VE")+' / '+f.salida.toLocaleString("es-VE")+'</td><td class="r num"><b>'+(f.sinPrecio?"sin precio":usd4(f.costo))+'</b></td></tr>'}).join(""):'<tr><td colspan="5" class="note">Todavía no hay llamadas registradas este día. Se empiezan a contar desde que se despliega esta versión.</td></tr>';
+  var card=$("a-co-card"); if(card)card.hidden=true;
 }
 var HH=null;
 /* Una moto "real" de la cámara: no es una lectura descartada ni un falso positivo de pocos minutos; "sin factura": ninguna factura enlazada y sigue en el puente, bajó esperando o ya alertó. */

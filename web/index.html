@@ -359,12 +359,6 @@ header.top [hidden],#a-hist[hidden],#ant-card[hidden]{display:none!important}
         <div class="tablewrap"><table style="min-width:640px"><thead><tr><th>Foto</th><th>Hora</th><th>Puente</th><th>Placa leída</th><th>Estado</th></tr></thead><tbody id="a-sf-rows"><tr><td colspan="5" class="note">Cargando…</td></tr></tbody></table></div>
         <p class="note">Son las motos que la cámara vio hoy y todavía no se enlazaron con ninguna factura: las que acaban de llegar al puente y esperan su factura, las que siguen en lavado sin factura, las que bajaron esperando que las facturen y las que ya pasaron los 15 minutos. Cuando se factura una, sale de esta lista.</p>
       </div>
-      <div class="card stack" id="a-co-card" hidden>
-        <div class="row" style="flex-wrap:wrap;gap:10px"><h3 style="margin-right:auto">Consumo de IA (OpenRouter)</h3><span class="pill mut" id="a-co-dia">–</span></div>
-        <div class="kpis" id="a-co-kpis"></div>
-        <div class="tablewrap"><table style="min-width:640px"><thead><tr><th>Función</th><th>Modelo</th><th class="r">Llamadas</th><th class="r">Tokens (entrada / salida)</th><th class="r">Costo</th></tr></thead><tbody id="a-co-rows"></tbody></table></div>
-        <p class="note">Sale del costo real y los tokens que devuelve OpenRouter en cada llamada (o de los precios por millón de tokens en <b>data/api-precios.json</b>). El dato oficial que se factura está en el panel de OpenRouter (Activity); esto sirve para saber qué parte del sistema gasta más.</p>
-      </div>
       <div class="card stack"><h3>Motos de hoy</h3><div class="tablewrap"><table><thead><tr><th>N.º</th><th>Foto</th><th>Hora</th><th>Placa</th><th>Cliente</th><th>Servicios</th><th>Operador</th><th>Pago</th><th class="r">Monto</th></tr></thead><tbody id="a-rows"></tbody></table></div></div>
       <div class="card stack"><h3>Base de datos de clientes</h3><div class="tablewrap"><table><thead><tr><th>Cliente</th><th>Teléfono</th><th>Motos</th><th class="r">Visitas</th><th class="r">Gastó hoy</th></tr></thead><tbody id="a-cli"></tbody></table></div><p class="note">Se llena sola con cada moto que se registra en la tablet.</p></div>
       <div class="cols">

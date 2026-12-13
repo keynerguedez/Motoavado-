@@ -193,9 +193,9 @@ function crear(ctx) {
   // En Anthropic el esfuerzo de razonamiento (output_config.effort) se baja para leer una placa o comparar dos fotos; si la API lo rechaza, se deja de enviar.
   const usaOpenRouter = () => !!process.env.OPENROUTER_API_KEY;
   const claveApi = () => process.env.OPENROUTER_API_KEY || process.env.ANTHROPIC_API_KEY || '';
-  const modeloPrincipal = () => process.env.CAMARA_MODELO || (usaOpenRouter() ? 'qwen/qwen3-vl-235b-a22b-instruct' : 'claude-sonnet-5-5');
+  const modeloPrincipal = () => process.env.CAMARA_MODELO || (usaOpenRouter() ? 'google/gemini-3-flash-preview' : 'claude-sonnet-5-5');
   const modeloRevision = () => process.env.CAMARA_MODELO_REVISION || (usaOpenRouter() ? 'google/gemini-2.5-flash-lite' : 'claude-haiku-5-5');
-  const respaldoPrincipal = () => process.env.CAMARA_MODELO_RESPALDO || 'google/gemini-3-flash-preview';
+  const respaldoPrincipal = () => process.env.CAMARA_MODELO_RESPALDO || 'anthropic/claude-sonnet-5.5';
   const respaldoRevision = () => process.env.CAMARA_REVISION_RESPALDO || 'anthropic/claude-haiku-5.5';
   let sinEsfuerzo = false;
   function postMensajes(clave, cuerpoObj, timeoutMs, esfuerzo, respaldo) {

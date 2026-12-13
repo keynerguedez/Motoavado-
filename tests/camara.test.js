@@ -1026,7 +1026,7 @@ test('relectura con 1 letra confundida (M/H) no abre segunda fila y pendientes a
   assert.equal(pend.items[0].lectura, 'AM3L58E');
 });
 
-test('leerPlaca con OPENROUTER_API_KEY envía a openrouter.ai/api/v1/messages con qwen3-vl y sin parámetros exclusivos de Anthropic', async () => {
+test('leerPlaca con OPENROUTER_API_KEY envía a openrouter.ai/api/v1/messages con gemini-3-flash-preview y sin parámetros exclusivos de Anthropic', async () => {
   const https = require('https'), original = https.request, EventEmitter = require('events');
   const vistos = [];
   https.request = (opts, cb) => {
@@ -1034,7 +1034,7 @@ test('leerPlaca con OPENROUTER_API_KEY envía a openrouter.ai/api/v1/messages co
     req.end = body => {
       vistos.push({ host: opts.hostname, path: opts.path, auth: opts.headers.authorization, body: JSON.parse(body) });
       const res = new EventEmitter(); res.statusCode = 200; cb(res);
-      res.emit('data', JSON.stringify({ model: 'qwen/qwen3-vl-235b-a22b-instruct', content: [{ type: 'text', text: '{"moto":true,"placa":"AM3L58E","segura":true}' }], usage: { input_tokens: 200, output_tokens: 15, cost: 0.00007 } }));
+      res.emit('data', JSON.stringify({ model: 'google/gemini-3-flash-preview', content: [{ type: 'text', text: '{"moto":true,"placa":"AM3L58E","segura":true}' }], usage: { input_tokens: 200, output_tokens: 15, cost: 0.00007 } }));
       res.emit('end');
     };
     return req;
@@ -1048,7 +1048,7 @@ test('leerPlaca con OPENROUTER_API_KEY envía a openrouter.ai/api/v1/messages co
     assert.equal(vistos[0].host, 'openrouter.ai');
     assert.equal(vistos[0].path, '/api/v1/messages');
     assert.equal(vistos[0].auth, 'Bearer or-prueba-cam');
-    assert.equal(vistos[0].body.model, 'qwen/qwen3-vl-235b-a22b-instruct');
+    assert.equal(vistos[0].body.model, 'google/gemini-3-flash-preview');
     assert.equal(vistos[0].body.output_config, undefined);
     assert.equal(vistos[0].body.thinking, undefined);
     assert.equal(registros[0].usage.cost, 0.00007);
@@ -1077,7 +1077,7 @@ test('leerPlaca en OpenRouter cae automáticamente al modelo de respaldo si el p
     const c = crear({ DATA: fs.mkdtempSync(path.join(os.tmpdir(), 'motolavado-orfb-')), json: () => {}, fechaCaracas: () => HOY, ventasDeHoy: () => [] });
     const r = await c.leerPlaca(Buffer.alloc(100, 1));
     assert.equal(r.placa, 'AB1C23D');
-    assert.deepEqual(modelos, ['qwen/qwen3-vl-235b-a22b-instruct', 'google/gemini-3-flash-preview']);
+    assert.deepEqual(modelos, ['google/gemini-3-flash-preview', 'anthropic/claude-sonnet-5.5']);
   } finally {
     https.request = original;
     if (or0 === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = or0;

@@ -131,7 +131,8 @@ function crear(o) {
     });
   });
   servidor.on('error', e => log('FTP: ' + e.message));
-  servidor.listen(o.puerto || 2121, '0.0.0.0', () => log('FTP de la cámara escuchando en el puerto ' + (o.puerto || 2121) + ' · pasivo ' + pDesde + '-' + pHasta));
+  const puerto = o.puerto != null ? o.puerto : 2121;
+  servidor.listen(puerto, '0.0.0.0', () => log('FTP de la cámara escuchando en el puerto ' + servidor.address().port + ' · pasivo ' + pDesde + '-' + pHasta));
   return servidor;
 }
 

@@ -437,9 +437,29 @@ function mismoOrigen(req) {
   try { return new URL(o).host === req.headers.host; } catch (e) { return false; }
 }
 
+const lectura = require('./lectura');
+
 async function api(req, res, ruta) {
-  const yo = sesion(req);
+  const esLectura = req.method === 'GET' && lectura.rutaPermitida(ruta) && lectura.tokenValido(req);
+  const yo = sesion(req) || (esLectura ? lectura.usuarioLectura() : null);
   if (req.method === 'GET') {
+    if (ruta === '/api/lectura/resumen') {
+      if (!puede(yo, 'admin')) return json(res, 403, { error: 'No tienes permiso.' });
+      const pedido = new URL(req.url, 'http://localhost').searchParams.get('dia') || '';
+      const dia = diaDeHoy(pedido), mes = dia.dia.slice(0, 7);
+      const ventasMes = leerLineas(path.join(DATA, 'ventas-' + mes + '.jsonl')).filter(v => !v.ejemplo && String(v.dia).startsWith(mes));
+      const meses = {}, nombres = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'], semana = [];
+      for (let i = 6; i >= 0; i--) {
+        const f = new Date(Date.parse(dia.dia + 'T12:00:00Z') - i * 864e5), d = f.toISOString().slice(0, 10), m = d.slice(0, 7);
+        meses[m] = meses[m] || leerLineas(path.join(DATA, 'ventas-' + m + '.jsonl'));
+        semana.push({ dia: d, etiqueta: nombres[f.getUTCDay()], n: meses[m].filter(v => v.dia === d && !v.ejemplo).length });
+      }
+      return json(res, 200, lectura.construirResumen({
+        dia: dia.dia, ventasDia: dia.ventas, ventasMes, mes, semana, tasa,
+        camaraPublico: camara.publico(), pendientes: camara.pendientes(),
+        cierreCamara: camara.cierre(dia.ventas, dia.dia),
+      }));
+    }
     if (ruta === '/api/estado') return json(res, 200, { hayUsuarios: leerUsuarios().length > 0, yo: yo ? publico(yo) : null });
     if (ruta === '/api/yo') return yo ? json(res, 200, publico(yo)) : json(res, 401, { error: 'Sin sesión.' });
     if (ruta === '/api/tasa') return yo ? json(res, 200, tasa) : json(res, 401, { error: 'Sin sesión.' });
@@ -525,7 +545,7 @@ async function api(req, res, ruta) {
       const pedido = new URL(req.url, 'http://localhost').searchParams.get('dia') || '';
       if (pedido && pedido !== fechaCaracas(new Date()) && !admin) return json(res, 403, { error: 'Solo Administración puede ver otros días.' });
       const dia = diaDeHoy(pedido), r = { camara: camara.cierre(dia.ventas, dia.dia) };
-      if (admin) { const co = consumo.resumen(dia.dia); r.consumo = { dia: co.delDia.costo, llamadas: co.delDia.llamadas, mes: co.delMes.costo, proyeccion: co.proyeccion }; }
+      if (admin && !yo.soloLectura) { const co = consumo.resumen(dia.dia); r.consumo = { dia: co.delDia.costo, llamadas: co.delDia.llamadas, mes: co.delMes.costo, proyeccion: co.proyeccion }; }
       return json(res, 200, r);
     }
     if (ruta === '/api/consumo') {

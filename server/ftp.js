@@ -11,6 +11,13 @@ const crypto = require('crypto');
 
 const MAX_ARCHIVO = 8 * 1024 * 1024;
 const MAX_SESIONES = 6;
+const FIN_JPEG = Buffer.from([0xff, 0xd9]);
+
+// Un JPEG completo empieza por FF D8 (SOI) y termina con FF D9 (EOI, tolerando bytes de relleno al final).
+// Si una subida por FTP se corta a medias, descartarla evita mostrar y analizar imágenes cortadas/verdes.
+function jpegCompleto(inicio, cola) {
+  return !!(inicio && inicio.length >= 2 && inicio[0] === 0xff && inicio[1] === 0xd8 && cola && cola.includes(FIN_JPEG));
+}
 
 function igual(a, b) {
   const x = crypto.createHash('sha256').update(String(a)).digest(), y = crypto.createHash('sha256').update(String(b)).digest();
@@ -94,13 +101,20 @@ function crear(o) {
         let c; try { c = await conexionDatos(); } catch (e) { cerrarPasivo(); return r(425, 'Sin conexión de datos.'); }
         r(150, 'Subiendo.');
         const tmp = path.join(o.dir, '.' + crypto.randomBytes(6).toString('hex') + '.tmp'), fin = path.join(o.dir, nombre);
-        const out = fs.createWriteStream(tmp, { mode: 0o600 }); let n = 0, grande = false;
-        c.on('data', d => { n += d.length; if (n > MAX_ARCHIVO) { grande = true; c.destroy(); out.destroy(); } });
+        const out = fs.createWriteStream(tmp, { mode: 0o600 }); let n = 0, grande = false, inicio = Buffer.alloc(0), colaBuf = Buffer.alloc(0);
+        c.on('data', d => {
+          n += d.length;
+          if (inicio.length < 2) inicio = Buffer.concat([inicio, d.subarray(0, 2 - inicio.length)]);
+          const unido = colaBuf.length ? Buffer.concat([colaBuf, d]) : d;
+          colaBuf = Buffer.from(unido.length > 16 ? unido.subarray(unido.length - 16) : unido);
+          if (n > MAX_ARCHIVO) { grande = true; c.destroy(); out.destroy(); }
+        });
         c.pipe(out);
         const listo = () => {
           cerrarPasivo();
           if (grande) { fs.unlink(tmp, () => {}); return r(552, 'Archivo demasiado grande.'); }
           if (n < 1000) { fs.unlink(tmp, () => {}); return r(451, 'Archivo vacío.'); }
+          if (!jpegCompleto(inicio, colaBuf)) { fs.unlink(tmp, () => {}); log('FTP: foto incompleta descartada (' + nombre + ', ' + n + ' B)'); return r(451, 'Imagen incompleta.'); }
           fs.rename(tmp, fin, e => { if (e) { fs.unlink(tmp, () => {}); return r(451, 'No se pudo guardar.'); } r(226, 'Recibido.'); try { o.alRecibir && o.alRecibir(nombre, fin, n); } catch (x) { log('FTP: ' + x.message); } });
         };
         out.on('finish', listo); out.on('error', () => { cerrarPasivo(); fs.unlink(tmp, () => {}); });
@@ -121,4 +135,4 @@ function crear(o) {
   return servidor;
 }
 
-module.exports = { crear };
+module.exports = { crear, jpegCompleto };

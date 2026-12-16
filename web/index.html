@@ -973,6 +973,41 @@ function cargarMes(){
     renderMes(j);
   }).catch(function(){out.innerHTML='<span class="note">Sin conexión: no se pudo consultar el mes.</span>'});
 }
+function tamanoMoto(o){
+  if(o.svc.some(function(id){return id==="px"||id==="cx"}))return "extra";
+  if(o.svc.some(function(id){return id==="la"||id==="ra"||id==="pg"||id==="cg"}))return "grande";
+  if(o.svc.some(function(id){return id==="lp"||id==="rp"||id==="pp"||id==="cp"}))return "pequena";
+  return "otros";
+}
+function desgloseServicios(orders){
+  var T={
+    pequena:{label:"Moto pequeña",n:0,pag:0,cob:0,desc:0,grat:0},
+    grande:{label:"Moto grande",n:0,pag:0,cob:0,desc:0,grat:0},
+    extra:{label:"Moto extra grande",n:0,pag:0,cob:0,desc:0,grat:0},
+    otros:{label:"Otros servicios",n:0,pag:0,cob:0,desc:0,grat:0}
+  };
+  var byS={}, bruto=0, cobrado=0, descTot=0, gratN=0;
+  orders.forEach(function(o){
+    var k=tamanoMoto(o), sub=subtotal(o), tot=total(o), esGrat=(o.tipo==="garantia"||o.tipo==="autorizado"||tot===0);
+    var t=T[k]; t.n++;
+    if(o.pay){t.pag++; t.cob+=tot; cobrado+=tot}
+    if(sub>tot){t.desc+=(sub-tot); descTot+=(sub-tot)}
+    if(esGrat){t.grat++; gratN++}
+    bruto+=sub;
+    var factor=sub>0?(tot/sub):0;
+    o.svc.forEach(function(id){
+      var s=svc(id); if(!s)return;
+      if(!byS[id])byS[id]={s:s,n:0,bruto:0,cob:0};
+      byS[id].n++; byS[id].bruto+=s.price;
+      if(o.pay)byS[id].cob+=s.price*factor;
+    });
+  });
+  return {
+    tamanos:["pequena","grande","extra","otros"].map(function(k){return T[k]}).filter(function(x){return x.n}),
+    servicios:S.services.filter(function(s){return byS[s.id]}).map(function(s){return byS[s.id]}).sort(function(a,b){return b.cob-a.cob||b.n-a.n}),
+    totalN:orders.length, bruto:bruto, cobrado:cobrado, descTot:descTot, gratN:gratN
+  };
+}
 function renderMes(j){
   var out=$("a-mes-out"), orders=construirDia({ventas:j.ventas,gastos:[]}).orders;
   if(!orders.length){out.innerHTML='<span class="note">Ese mes no tiene motos facturadas.</span>';return}
@@ -984,14 +1019,19 @@ function renderMes(j){
   try{M=cajaMetodos(); lav=S.lavadores.concat(S.lavAntiguos).map(function(l){return {l:l,c:lavCalc(l)}}).filter(function(x){return x.c.n})}finally{S.orders=oo;S.prestamos=op}
   var kpi=[[orders.length,"Motos atendidas"],[usd(ing),"Cobrado"],[usd(paid.length?ing/paid.length:0),"Promedio por moto"],[usd(suma(unpaid)),unpaid.length+" por cobrar"],[nd,"Días con ventas · "+fmtN(orders.length/nd)+" motos por día"]];
   var tabla=function(cab,filas){return '<div class="tablewrap"><table style="min-width:320px"><thead><tr>'+cab.map(function(c,i){return '<th'+(i?' class="r"':'')+'>'+c+'</th>'}).join("")+'</tr></thead><tbody>'+filas.map(function(f){return '<tr>'+f.map(function(c,i){return '<td'+(i?' class="r num"':'')+'>'+c+'</td>'}).join("")+'</tr>'}).join("")+'</tbody></table></div>'};
-  var byS={}; orders.forEach(function(o){o.svc.forEach(function(id){byS[id]=(byS[id]||0)+1})});
+  var ds=desgloseServicios(orders);
+  var tamFilas=ds.tamanos.map(function(t){return ['<b>'+esc(t.label)+'</b>',t.n,Math.round(t.n/ds.totalN*100)+'%',usd(t.cob),usd(t.pag?t.cob/t.pag:0)]});
+  var svcFilas=ds.servicios.map(function(x){return [esc(x.s.name),usd(x.s.price),x.n,'<b>'+usd(x.cob)+'</b>']});
+  svcFilas.push(['<b>Total cobrado</b>','',ds.servicios.reduce(function(a,x){return a+x.n},0),'<b>'+usd(ds.cobrado)+'</b>']);
+  var notaDesc=ds.descTot>0||ds.gratN>0?'<p class="note">'+(ds.gratN?'Incluye '+ds.gratN+' lavado'+(ds.gratN===1?'':'s')+' sin cobro (garantías o regalos)':'')+(ds.gratN&&ds.descTot?' · ':'')+(ds.descTot?'Descuentos / cortesías: -'+usd(ds.descTot):'')+'.</p>':'';
   var ops={}; orders.forEach(function(o){(ops[o.op]=ops[o.op]||[]).push(o)});
   out.innerHTML='<div class="kpis">'+kpi.map(function(k){return '<div class="card kpi"><b class="num">'+k[0]+'</b><span>'+k[1]+'</span></div>'}).join("")+'</div>'
+    +'<h3>Por tamaño de moto</h3>'+tabla(["Tipo","Motos","%","Cobrado","Promedio"],tamFilas)+notaDesc
+    +'<h3>Servicios vendidos (detalle)</h3>'+tabla(["Servicio","Precio","Cant.","Cobrado"],svcFilas)
     +'<h3>Cobrado por canal de pago</h3>'+tabla(["Método","Pagos","Recibido","Equivale a"],METHODS.filter(function(m){return M[m]}).map(function(m){var r=M[m];return [esc(m),r.n,'<b>'+cajaTxt(r)+'</b>',usd(r.usd)]}))
     +'<h3>Por día</h3>'+tabla(["Día","Motos","Cobrado","Por cobrar"],Object.keys(dias).sort().map(function(d){var l=construirDia({ventas:dias[d],gastos:[]}).orders;return [esc(new Date(d+"T12:00:00").toLocaleDateString("es-VE",{weekday:"short",day:"numeric",month:"short"})),l.length,usd(suma(l.filter(function(o){return o.pay}))),usd(suma(l.filter(function(o){return !o.pay})))]}))
     +'<h3>Encargados ('+S.encPct+'% de lo que facturan)</h3>'+tabla(["Encargado","Motos","Vendió","Gana"],Object.keys(ops).map(function(k){var t=suma(ops[k]);return [esc(k),ops[k].length,usd(t),usd(t*S.encPct/100)]}))
     +'<h3>Lavadores</h3>'+tabla(["Lavador","Motos","Bruto","Productos","Neto"],lav.map(function(x){return [esc(x.l),x.c.n,usd(x.c.bruto),usd(x.c.prod),usd(x.c.neto)]}))
-    +'<h3>Servicios vendidos</h3>'+tabla(["Servicio","Cantidad"],S.services.filter(function(s){return byS[s.id]}).sort(function(a,b){return byS[b.id]-byS[a.id]}).map(function(s){return [esc(s.name),byS[s.id]]}))
     +'<p class="note">Cada factura cuenta en el día en que se hizo. Las comisiones usan las reglas de pago actuales. No incluye gastos ni préstamos, porque no se guardan en el servidor.</p>';
 }
 function cerrarMenu(){document.querySelector("header.top").classList.remove("abierto");$("btn-menu").setAttribute("aria-expanded",false)}
@@ -1218,9 +1258,9 @@ function renderAdminBase(){
   var byM={},maxM=0; paid.forEach(function(o){pagoPartes(o).forEach(function(p){byM[p.method]=(byM[p.method]||0)+p.usd})});
   METHODS.forEach(function(m){maxM=Math.max(maxM,byM[m]||0)});
   $("a-pay").innerHTML=METHODS.map(function(m){var v=byM[m]||0;var cm=cajaMetodos()[m];return '<div class="bar"><span>'+m+'</span><i style="width:'+(maxM?v/maxM*100:0)+'%"></i><span class="num" style="text-align:right">'+(cm&&cm.cur!=="$"?cajaTxt(cm)+" · ":"")+usd(v)+'</span></div>'}).join("");
-  var byS={},maxS=0; S.orders.forEach(function(o){o.svc.forEach(function(id){byS[id]=(byS[id]||0)+1})});
-  S.services.forEach(function(s){maxS=Math.max(maxS,byS[s.id]||0)});
-  $("a-svc").innerHTML=S.services.filter(function(s){return byS[s.id]}).map(function(s){var v=byS[s.id];return '<div class="bar"><span>'+esc(s.name)+'</span><i style="width:'+(v/maxS*100)+'%"></i><span class="num" style="text-align:right">'+v+'</span></div>'}).join("");
+  var dsHoy=desgloseServicios(S.orders), maxS=dsHoy.servicios.reduce(function(m,x){return Math.max(m,x.n)},0);
+  var tamHoy=dsHoy.tamanos.length?'<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">'+dsHoy.tamanos.map(function(t){return '<span class="pill mut num">'+esc(t.label)+': <b>'+t.n+'</b> · '+usd(t.cob)+'</span>'}).join("")+'</div>':"";
+  $("a-svc").innerHTML=tamHoy+(dsHoy.servicios.length?dsHoy.servicios.map(function(x){return '<div class="bar"><span>'+esc(x.s.name)+'</span><i style="width:'+(maxS?x.n/maxS*100:0)+'%"></i><span class="num" style="text-align:right">'+x.n+' · '+usd(x.cob)+'</span></div>'}).join(""):'<span class="note">Sin servicios todavía.</span>');
   renderAdminCom();
   var w=WEEK?WEEK.dias.map(function(x,i){return [i===WEEK.dias.length-1?(ADIA?x.etiqueta:"Hoy"):x.etiqueta,i===WEEK.dias.length-1?S.orders.length:x.n]}):S.week.concat([["Hoy",S.orders.length]]),mw=Math.max(1,Math.max.apply(null,w.map(function(x){return x[1]})));
   $("a-week").innerHTML=w.map(function(x,i){return '<div class="'+(i===w.length-1?"hoy":"")+'"><span class="num">'+x[1]+'</span><i style="height:'+(x[1]/mw*75)+'%"></i><span>'+x[0]+'</span></div>'}).join("");

@@ -45,7 +45,7 @@ function crear(ctx) {
     p.hid = id; hSucio = true; hFoto(p, jpeg);
   }
   // Si la moto de un puente desaparece y vuelve a verse en menos de 10 minutos, es la misma: se reabre su fila y su reloj (no empieza otra).
-  const RELEER_MS = Number(process.env.CAMARA_RELEER_MS) || 10 * 60e3;
+  const RELEER_MS = Number(process.env.CAMARA_RELEER_MS) || 5 * 60e3;
   // Una factura sin placa hecha más de este tiempo antes de que la moto llegara al puente no es de esa moto.
   const FACTURA_ANTES_MS = 3 * 60e3;
   const MISMA_MOTO_MS = 10 * 60e3;
@@ -926,12 +926,13 @@ function crear(ctx) {
           return { ok: true, estado: p.estado, placa: p.placa || null, revision: 'moto-nueva' };
         }
         if (r.moto === true && r.placa && !p.placa && !(volvio && sinLectura)) { guardarLectura(p, r); hFoto(p, jpeg); }
-        // Si no se volvió a confirmar la placa guardada, se compara la foto de ahora con la foto con la que se leyó: dos veces seguidas "otra moto" (confianza alta o media) = otra moto en el puente.
+        // Si no se volvió a confirmar la placa guardada, se compara la foto de ahora con la foto con la que se leyó:
+        // con confianza "alta" en que es otra moto se abre la fila nueva enseguida; con confianza "media" se exigen dos veces seguidas (una si el puente se había visto vacío).
         const ref = p.hid && r.moto === true && !(r.placa && r.placa === p.placa) ? fotoHist(p.hid) : null;
         if (ref) {
           const cm = await comparar(ref, jpeg);
           if (cm.misma === false && cm.confianza !== 'baja') p.otraMoto = (p.otraMoto || 0) + 1; else if (cm.misma === true) p.otraMoto = 0;
-          if (p.otraMoto >= (volvio ? 1 : 2)) {
+          if ((cm.misma === false && cm.confianza === 'alta') || p.otraMoto >= (volvio ? 1 : 2)) {
             avisar('info', nombre(n) + ': otra moto en el puente (la foto ya no coincide con la que se leyó; antes ' + (p.placa || p.parcial || 'sin placa leída') + ').');
             hSalida(p); S.vistas = Math.max(0, S.vistas - 1);
             llegada(r, 'revision', true); evaluar(p); guardar();

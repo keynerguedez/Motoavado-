@@ -1083,3 +1083,17 @@ test('leerPlaca en OpenRouter cae automáticamente al modelo de respaldo si el p
     if (or0 === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = or0;
   }
 });
+
+test('relectura en puente ocupado: confianza alta en "otra moto" abre fila nueva enseguida; confianza media espera 2 veces', async () => {
+  const alta = montar({ puentes: OCUPADO, historial: [FILA], leer: haiku(() => ({ moto: true, placa: '', parcial: '', motivo: 'ilegible' })), comparar: () => ({ misma: false, confianza: 'alta', motivo: 'otra moto sin placa' }) });
+  await alta.ev(1, { revision: true });
+  assert.equal(alta.filas().length, 2, 'con confianza alta abre la fila nueva en el primer intento');
+  assert.equal(alta.pub(1).placa, '', 'la nueva fila no hereda la placa anterior');
+
+  const media = montar({ puentes: OCUPADO, historial: [FILA], leer: haiku(() => ({ moto: true, placa: '', parcial: '', motivo: 'ilegible' })), comparar: () => ({ misma: false, confianza: 'media', motivo: 'parece distinta' }) });
+  await media.ev(1, { revision: true });
+  assert.equal(media.filas().length, 1, 'con confianza media espera una segunda confirmación');
+  await ESPERA(5);
+  await media.ev(1, { revision: true });
+  assert.equal(media.filas().length, 2, 'a la segunda vez con confianza media sí abre la fila nueva');
+});

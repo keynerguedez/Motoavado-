@@ -133,8 +133,8 @@ test('con la placa ya leída, si el puente se vio vacío y vuelve a haber moto, 
   const t = montar({ puentes: ocupado, historial: [FILA], leer: haiku(() => ({ moto: true, placa: '', parcial: '', motivo: 'ilegible' })), comparar: () => ({ misma: false, confianza: 'alta', motivo: 'otra moto' }) });
   await t.ev(1, { revision: true });
   assert.equal(t.filas().length, 2);
-  // sin haberse visto vacío, una sola comparación no cambia de moto (hacen falta dos)
-  const normal = montar({ puentes: { 1: Object.assign({}, OCUPADO[1], { sinMoto: 0 }) }, historial: [FILA], leer: haiku(() => ({ moto: true, placa: '', parcial: '', motivo: 'ilegible' })), comparar: () => ({ misma: false, confianza: 'alta', motivo: 'otra moto' }) });
+  // sin haberse visto vacío, una sola comparación con confianza media no cambia de moto (hacen falta dos)
+  const normal = montar({ puentes: { 1: Object.assign({}, OCUPADO[1], { sinMoto: 0 }) }, historial: [FILA], leer: haiku(() => ({ moto: true, placa: '', parcial: '', motivo: 'ilegible' })), comparar: () => ({ misma: false, confianza: 'media', motivo: 'otra moto' }) });
   await normal.ev(1, { revision: true });
   assert.equal(normal.filas().length, 1);
 });
